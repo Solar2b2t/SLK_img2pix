@@ -357,7 +357,7 @@ static float saturation = 1.f;
 static float hue = 0.f;
 static float gamma = 1.f;
 static int kmeanspp = 0;
-static SLK_dither_config dither_config = {.alpha_threshold = 128, .diffusion_strength = 1.0f, .flat_protection = 0.0f, .edge_protection = 0.0f};
+static SLK_dither_config dither_config = {.alpha_threshold = 128, .color_dist = SLK_OKLAB, .diffusion_strength = 1.0f, .flat_protection = 0.0f, .edge_protection = 0.0f};
 static uint8_t tint_red = 255;
 static uint8_t tint_green = 255;
 static uint8_t tint_blue = 255;
@@ -1362,6 +1362,16 @@ static int64_t filewatch_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, vo
    return 0;
 }
 
+static HLH_string gui_dialog_default_location(void)
+{
+   const char *folder = SDL_GetUserFolder(SDL_FOLDER_DOWNLOADS);
+   if(folder==NULL||folder[0]=='\0')
+      folder = SDL_GetUserFolder(SDL_FOLDER_HOME);
+   if(folder==NULL)
+      return HLH_string_lit("");
+   return HLH_string_from_cstring(folder);
+}
+
 static int64_t menu_load_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp)
 {
    HLH_gui_menubutton *m = (HLH_gui_menubutton *)e;
@@ -1372,21 +1382,21 @@ static int64_t menu_load_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, vo
       if(m->index==0)
       {
          HLH_gui_file_filter filters[] = {{"Image files", "png;gif;bmp;tga;jpg;jpeg"}};
-         HLH_gui_open_file_dialog(e->window, 0, 1, filters, gui_settings.path_image_input, false);
+         HLH_gui_open_file_dialog(e->window, 0, 1, filters, gui_dialog_default_location(), false);
          gui.dialog_open = true;
       }
       //Preset
       else if(m->index==1)
       {
          HLH_gui_file_filter filters[] = {{"JSON", "json"}};
-         HLH_gui_open_file_dialog(e->window, 1, 1, filters, gui_settings.path_preset_input, false);
+         HLH_gui_open_file_dialog(e->window, 1, 1, filters, gui_dialog_default_location(), false);
          gui.dialog_open = true;
       }
       //Palette
       else if(m->index==2)
       {
          HLH_gui_file_filter filters[] = {{"Colour Palette", "pal;hex;gpl;png"}};
-         HLH_gui_open_file_dialog(e->window, 2, 1, filters, gui_settings.path_preset_input, false);
+         HLH_gui_open_file_dialog(e->window, 2, 1, filters, gui_dialog_default_location(), false);
          gui.dialog_open = true;
       }
    }
@@ -1686,6 +1696,11 @@ static int64_t slider_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void 
             map_grid_cols = s->value+1;
          else
             map_grid_rows = s->value+1;
+         char grid_buffer[64];
+         snprintf(grid_buffer,sizeof(grid_buffer),"%d",map_grid_cols);
+         HLH_gui_entry_set(gui.entry_map_cols,grid_buffer);
+         snprintf(grid_buffer,sizeof(grid_buffer),"%d",map_grid_rows);
+         HLH_gui_entry_set(gui.entry_map_rows,grid_buffer);
          int mw = 0;
          int mh = 0;
          if(slk_map_grid_dimensions(map_grid_cols,map_grid_rows,&mw,&mh))
@@ -1841,15 +1856,26 @@ static int64_t entry_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *
          float value = strtof(entry->entry,NULL);
          HLH_gui_slider_set(gui.slider_y_off,(int)(value*500.f),500,1,1);
       }
-      else if(entry->e.usr==ENTRY_WIDTH)
+      else if(entry->e.usr==ENTRY_WIDTH||entry->e.usr==ENTRY_HEIGHT)
       {
          int value = (int)strtol(entry->entry,NULL,10);
-         HLH_gui_slider_set(gui.slider_width,value-1,4095,1,1);
-      }
-      else if(entry->e.usr==ENTRY_HEIGHT)
-      {
-         int value = (int)strtol(entry->entry,NULL,10);
-         HLH_gui_slider_set(gui.slider_height,value-1,4095,1,1);
+         if(value<1)
+            value = 1;
+         if(entry->e.usr==ENTRY_WIDTH)
+            size_absolute_x = value;
+         else
+            size_absolute_y = value;
+         slk_image_dimensions_clamp(&size_absolute_x,&size_absolute_y);
+         scale_relative = 0;
+         HLH_gui_slider_set(gui.slider_width,size_absolute_x>SLK_MAX_SLIDER_DIM?SLK_MAX_SLIDER_DIM-1:size_absolute_x-1,SLK_MAX_SLIDER_DIM-1,0,1);
+         HLH_gui_slider_set(gui.slider_height,size_absolute_y>SLK_MAX_SLIDER_DIM?SLK_MAX_SLIDER_DIM-1:size_absolute_y-1,SLK_MAX_SLIDER_DIM-1,0,1);
+         HLH_gui_radiobutton_set(gui.sample_scale_mode[0],1,1);
+         char dimension_buffer[64];
+         snprintf(dimension_buffer,sizeof(dimension_buffer),"%d",size_absolute_x);
+         HLH_gui_entry_set(gui.entry_width,dimension_buffer);
+         snprintf(dimension_buffer,sizeof(dimension_buffer),"%d",size_absolute_y);
+         HLH_gui_entry_set(gui.entry_height,dimension_buffer);
+         gui_process(0);
       }
       else if(entry->e.usr==ENTRY_SCALE_X)
       {
@@ -2639,7 +2665,7 @@ void gui_load_preset(FILE *f)
       dither_config.target_colors = (int)HLH_json_get_object_integer(&root->root,HLH_string_lit("dither_target_colors"),8);
       //dither_config.use_median = HLH_json_get_object_boolean(&root->root,HLH_string_lit("dither_use_median"),0);
       dither_config.dither_mode = (int)HLH_json_get_object_integer(&root->root,HLH_string_lit("dither_dither_mode"),2);
-      dither_config.color_dist = (int)HLH_json_get_object_integer(&root->root,HLH_string_lit("dither_color_dist"),2);
+      dither_config.color_dist = (int)HLH_json_get_object_integer(&root->root,HLH_string_lit("dither_color_dist"),SLK_OKLAB);
       dither_config.palette_colors = (int)HLH_json_get_object_integer(&root->root,HLH_string_lit("dither_palette_colors"),2);
       HLH_json5 *array = HLH_json_get_object_array(&root->root,HLH_string_lit("dither_palette"),&fallback);
       for(int i = 0;i<256;i++)
@@ -2658,7 +2684,7 @@ void gui_load_preset(FILE *f)
       if(dither_config.dither_mode<SLK_DITHER_NONE||dither_config.dither_mode>SLK_DITHER_ATKINSON)
          dither_config.dither_mode = SLK_DITHER_NONE;
       if(dither_config.color_dist<0||dither_config.color_dist>SLK_OKLAB)
-         dither_config.color_dist = SLK_RGB_REDMEAN;
+         dither_config.color_dist = SLK_OKLAB;
       if(dither_config.palette_colors<1)
          dither_config.palette_colors = 1;
       if(dither_config.palette_colors>256)
@@ -2697,7 +2723,7 @@ void gui_load_preset(FILE *f)
       dither_config.edge_protection = 0.0f;
       //dither_config.use_median = 0;
       dither_config.dither_mode = SLK_DITHER_NONE;
-      dither_config.color_dist = SLK_RGB_REDMEAN;
+      dither_config.color_dist = SLK_OKLAB;
       dither_config.target_colors = 8;
 
       //Dawnbringer-32 palette
@@ -2751,8 +2777,8 @@ static void gui_refresh_settings_widgets(void)
    HLH_gui_slider_set(gui.slider_blur,(int)(blur_amount*16.f),512,1,1);
    HLH_gui_slider_set(gui.slider_x_off,(int)(x_offset*500.f),500,1,1);
    HLH_gui_slider_set(gui.slider_y_off,(int)(y_offset*500.f),500,1,1);
-   HLH_gui_slider_set(gui.slider_width,size_absolute_x-1,4095,1,1);
-   HLH_gui_slider_set(gui.slider_height,size_absolute_y-1,4095,1,1);
+   HLH_gui_slider_set(gui.slider_width,size_absolute_x>SLK_MAX_SLIDER_DIM?SLK_MAX_SLIDER_DIM-1:size_absolute_x-1,SLK_MAX_SLIDER_DIM-1,0,1);
+   HLH_gui_slider_set(gui.slider_height,size_absolute_y>SLK_MAX_SLIDER_DIM?SLK_MAX_SLIDER_DIM-1:size_absolute_y-1,SLK_MAX_SLIDER_DIM-1,0,1);
    HLH_gui_slider_set(gui.slider_map_cols,map_grid_cols-1,31,1,1);
    HLH_gui_slider_set(gui.slider_map_rows,map_grid_rows-1,31,1,1);
    HLH_gui_slider_set(gui.slider_scale_x,size_relative_x-1,31,1,1);

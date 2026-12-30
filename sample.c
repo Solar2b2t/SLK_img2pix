@@ -20,6 +20,7 @@ You should have received a copy of the CC0 Public Domain Dedication along with t
 #include "shared/image.h"
 #include "shared/color.h"
 #include "img2pixel.h"
+#include "slk_limits.h"
 //-------------------------------------
 
 //#defines
@@ -54,7 +55,7 @@ Image64 *image64_sample(const Image64 *img, int width, int height, int sample_mo
    //TODO(Captain4LK): integer only math?
    width = HLH_max(1,width);
    height = HLH_max(1,height);
-   if(width>4096||height>4096)
+   if(!slk_image_dimensions_valid(width,height))
       return NULL;
 
    switch(sample_mode)

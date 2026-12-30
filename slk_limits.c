@@ -1,5 +1,6 @@
 #include "slk_limits.h"
 #include <stddef.h>
+#include <math.h>
 
 int slk_image_dimensions_valid(int width, int height)
 {
@@ -29,8 +30,17 @@ void slk_image_dimensions_clamp(int *width, int *height)
    double scale = scale_x<scale_y?scale_x:scale_y;
    if(scale>1.0)
       scale = 1.0;
-   *width = (int)((double)*width*scale);
-   *height = (int)((double)*height*scale);
+   if(scale<1.0)
+   {
+      *width = (int)((double)*width*scale);
+      *height = (int)((double)*height*scale);
+   }
+   if((long long)*width*(long long)*height>(long long)SLK_MAX_IMAGE_PIXELS)
+   {
+      scale = sqrt((double)SLK_MAX_IMAGE_PIXELS/((double)*width*(double)*height));
+      *width = (int)((double)*width*scale);
+      *height = (int)((double)*height*scale);
+   }
    if(*width<1)
       *width = 1;
    if(*height<1)

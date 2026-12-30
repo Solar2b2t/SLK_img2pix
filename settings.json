@@ -1,8 +1,8 @@
 {
-		"path_image_load":"download (42)_waifu2x_noise3_waifu2x_noise3.png",
+		"path_image_load":"MapartistsOf2B2T.png",
 		"path_palette_load":"FlatFullblock.gpl",
-		"path_preset_load":"",
-		"path_image_save":"Mapartists2",
+		"path_preset_load":"mapart.json",
+		"path_image_save":"test",
 		"path_palette_save":"",
 		"path_preset_save":"mapartists",
 		"path_dir_input":"",
@@ -19,12 +19,12 @@
 		"mapart_grid_origin_x":0,
 		"mapart_grid_origin_y":0,
 		"viewport_valid":true,
-		"viewport_source_w":384,
-		"viewport_source_h":256,
-		"viewport_image_w":384,
-		"viewport_image_h":256,
-		"viewport_cx_norm":0.5000,
-		"viewport_cy_norm":0.5000,
-		"viewport_zoom_log2":-0.7500,
-		"viewport_image_key":"/home/shariq/Downloads/download (42)_waifu2x_noise3_waifu2x_noise3.png"
+		"viewport_source_w":5120,
+		"viewport_source_h":1408,
+		"viewport_image_w":5120,
+		"viewport_image_h":1408,
+		"viewport_cx_norm":0.1181,
+		"viewport_cy_norm":0.3577,
+		"viewport_zoom_log2":3.3977,
+		"viewport_image_key":"/home/shariq/Downloads/python/Chibi/chibi_output/MapartistsOf2B2T.png"
 }

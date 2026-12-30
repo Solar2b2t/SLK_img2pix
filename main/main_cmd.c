@@ -79,7 +79,7 @@ static float saturation = 1.f;
 static float hue = 0.f;
 static float gamma = 1.f;
 static int kmeanspp = 0;
-static SLK_dither_config dither_config = {.alpha_threshold = 128, .dither_mode = SLK_DITHER_BAYER4X4, .color_dist = SLK_RGB_REDMEAN,
+static SLK_dither_config dither_config = {.alpha_threshold = 128, .dither_mode = SLK_DITHER_BAYER4X4, .color_dist = SLK_OKLAB,
                                    .target_colors = 8, .dither_amount = 0.2f,
                                    .diffusion_strength = 1.0f, .flat_protection = 0.0f, .edge_protection = 0.0f,
                                    .palette_colors = 256, .palette =
@@ -262,7 +262,7 @@ static int slk_load_preset(const char *path)
    if(cleanup_strength>1.f) cleanup_strength = 1.f;
    dither_config.target_colors = HLH_json_get_object_integer(&root->root,HLH_string_lit("dither_target_colors"),8);
    dither_config.dither_mode = HLH_json_get_object_integer(&root->root,HLH_string_lit("dither_dither_mode"),2);
-   dither_config.color_dist = HLH_json_get_object_integer(&root->root,HLH_string_lit("dither_color_dist"),2);
+   dither_config.color_dist = HLH_json_get_object_integer(&root->root,HLH_string_lit("dither_color_dist"),SLK_OKLAB);
    dither_config.palette_colors = HLH_json_get_object_integer(&root->root,HLH_string_lit("dither_palette_colors"),2);
    HLH_json5 *array = HLH_json_get_object_array(&root->root,HLH_string_lit("dither_palette"),&fallback);
    for(int i = 0;i<256;i++)

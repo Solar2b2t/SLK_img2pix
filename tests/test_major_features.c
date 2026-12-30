@@ -15,12 +15,18 @@
 static void test_limits(void)
 {
    assert(slk_image_dimensions_valid(4096,4096));
-   assert(!slk_image_dimensions_valid(4097,1));
+   assert(slk_image_dimensions_valid(5120,2880));
+   assert(!slk_image_dimensions_valid(16384,16384));
    assert(!slk_image_dimensions_valid(0,10));
-   int w = 10000;
-   int h = 1000;
+   int w = 20000;
+   int h = 10000;
    slk_image_dimensions_clamp(&w,&h);
-   assert(w<=4096&&h<=4096);
+   assert(w<=16384&&h<=16384);
+   assert((long long)w*(long long)h<=32LL*1024LL*1024LL);
+   int w2 = 5120;
+   int h2 = 2880;
+   slk_image_dimensions_clamp(&w2,&h2);
+   assert(w2==5120&&h2==2880);
    int mw = 0, mh = 0;
    assert(slk_map_grid_dimensions(3,2,&mw,&mh));
    assert(mw==384&&mh==256);
@@ -141,6 +147,24 @@ static void test_oklab_and_atkinson(void)
    free(b.img8); free(b.img32);
 }
 
+static void test_oklab_black_and_roundtrip(void)
+{
+   colorf lin = lsrgb_from_color32(color32(120,60,200,255));
+   uint32_t back = color32_from_lsrgb(lin);
+   assert(abs((int)color32_r(back)-120)<=1);
+   assert(abs((int)color32_g(back)-60)<=1);
+   assert(abs((int)color32_b(back)-200)<=1);
+
+   uint32_t pixels[64];
+   for(int i = 0;i<64;i++)
+      pixels[i] = color32(0,0,0,255);
+   SLK_img8and32 out = run_dither(pixels,8,8,SLK_DITHER_NONE,1.0f);
+   for(int i = 0;i<64;i++)
+      assert(out.img8->data[i]==0);
+   free(out.img8);
+   free(out.img32);
+}
+
 int main(void)
 {
    test_limits();
@@ -148,6 +172,7 @@ int main(void)
    test_area_sample();
    test_cleanup();
    test_oklab_and_atkinson();
+   test_oklab_black_and_roundtrip();
    puts("major feature tests passed");
    return 0;
 }
