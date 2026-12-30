@@ -58,6 +58,12 @@ typedef struct
 
    //int use_median;
    int target_colors;
+
+   //Adaptive dithering. Defaults preserve legacy output:
+   //diffusion_strength=1, flat_protection=0, edge_protection=0.
+   float diffusion_strength;
+   float flat_protection;
+   float edge_protection;
 }SLK_dither_config;
 
 typedef struct
@@ -65,6 +71,9 @@ typedef struct
    Image8 *img8;
    Image32 *img32;
 }SLK_img8and32;
+
+//Normalizes new adaptive fields and leaves legacy fields untouched.
+void slk_dither_config_normalize(SLK_dither_config *config);
 
 //Max 256
 void SLK_palette_load(FILE *f, uint32_t *colors, int *color_count, const char *ext);

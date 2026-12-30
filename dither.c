@@ -9,6 +9,7 @@ You should have received a copy of the CC0 Public Domain Dedication along with t
 */
 
 //External includes
+#include <stdbool.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <math.h>
@@ -25,6 +26,7 @@ You should have received a copy of the CC0 Public Domain Dedication along with t
 #include "shared/color.h"
 #include "shared/image.h"
 #include "img2pixel.h"
+#include "dither_adaptive.h"
 //-------------------------------------
 
 //#defines
@@ -125,11 +127,15 @@ static int slk_palette_size = 0;
 //Function prototypes
 static SLK_img8and32 slk_dither_closest(Image64 *img, const SLK_dither_config *config);
 static SLK_img8and32 slk_assign_median(Image64 *img, const SLK_dither_config *config);
-static void slk_dither_threshold_apply(Image64 *img, int size, const float *threshold, const SLK_dither_config *config);
-static SLK_img8and32 slk_dither_floyd(Image64 *img, const SLK_dither_config *config);
-static SLK_img8and32 slk_dither_floyd2(Image64 *img, const SLK_dither_config *config);
+static void slk_dither_threshold_apply(Image64 *img, int size, const float *threshold, const SLK_dither_config *config, const SlkDitherGuard *guard);
+static SLK_img8and32 slk_dither_floyd(Image64 *img, const SLK_dither_config *config, const SlkDitherGuard *guard);
+static SLK_img8and32 slk_dither_floyd2(Image64 *img, const SLK_dither_config *config, const SlkDitherGuard *guard);
 static void slk_floyd_apply_error(Image64 *img, float er, float eg, float eb, int x, int y);
-static SLK_img8and32 slk_dither_diffusion(Image64 *img, const SLK_dither_config *config, const slk_diffusion_kernel_entry *kernel, int kernel_count);
+static void slk_dither_spread(Image64 *img, const SlkDitherGuard *guard, float er, float eg, float eb,
+                              int sx, int sy, int tx, int ty, float base_strength);
+static SLK_img8and32 slk_dither_diffusion(Image64 *img, const SLK_dither_config *config, const SlkDitherGuard *guard, const slk_diffusion_kernel_entry *kernel, int kernel_count);
+static bool slk_dither_is_threshold(SLK_dither mode);
+static bool slk_dither_is_diffusion(SLK_dither mode);
 static SLK_img8and32 slk_dither_picocad(Image64 *img, const SLK_dither_config *config);
 static void slk_color_closest_two(uint64_t c, const SLK_dither_config *config, uint8_t *index0, uint8_t *index1, float *t);
 
@@ -164,8 +170,94 @@ static int color_cmp_b(const void *a, const void *b);
 
 //Function implementations
 
+void slk_dither_config_normalize(SLK_dither_config *config)
+{
+   if(config==NULL)
+      return;
+
+   if(!isfinite(config->diffusion_strength))
+      config->diffusion_strength = 1.0f;
+   if(!isfinite(config->flat_protection))
+      config->flat_protection = 0.0f;
+   if(!isfinite(config->edge_protection))
+      config->edge_protection = 0.0f;
+
+   if(config->diffusion_strength<0.0f)
+      config->diffusion_strength = 0.0f;
+   if(config->diffusion_strength>1.0f)
+      config->diffusion_strength = 1.0f;
+   if(config->flat_protection<0.0f)
+      config->flat_protection = 0.0f;
+   if(config->flat_protection>1.0f)
+      config->flat_protection = 1.0f;
+   if(config->edge_protection<0.0f)
+      config->edge_protection = 0.0f;
+   if(config->edge_protection>1.0f)
+      config->edge_protection = 1.0f;
+}
+
+static bool slk_dither_is_threshold(SLK_dither mode)
+{
+   switch(mode)
+   {
+   case SLK_DITHER_BAYER8X8:
+   case SLK_DITHER_BAYER4X4:
+   case SLK_DITHER_BAYER2X2:
+   case SLK_DITHER_BAYER5X5:
+   case SLK_DITHER_BAYER3X3:
+   case SLK_DITHER_CLUSTER8X8:
+   case SLK_DITHER_CLUSTER4X4:
+      return true;
+   default:
+      return false;
+   }
+}
+
+static bool slk_dither_is_diffusion(SLK_dither mode)
+{
+   switch(mode)
+   {
+   case SLK_DITHER_FLOYD:
+   case SLK_DITHER_FLOYD2:
+   case SLK_DITHER_STUCKI:
+   case SLK_DITHER_BURKES:
+   case SLK_DITHER_SIERRA:
+   case SLK_DITHER_SIERRA_TWOROW:
+   case SLK_DITHER_SIERRA_LITE:
+      return true;
+   default:
+      return false;
+   }
+}
+
+static void slk_dither_spread(Image64 *img, const SlkDitherGuard *guard, float er, float eg, float eb,
+                              int sx, int sy, int tx, int ty, float base_strength)
+{
+   float factor = base_strength;
+   if(guard!=NULL)
+   {
+      factor *= slk_dither_guard_flat_factor(guard,tx,ty);
+      factor *= slk_dither_guard_connection(guard,sx,sy,tx,ty);
+   }
+
+   if(factor<=0.0f)
+      return;
+   if(factor!=1.0f)
+   {
+      er *= factor;
+      eg *= factor;
+      eb *= factor;
+   }
+
+   slk_floyd_apply_error(img,er,eg,eb,tx,ty);
+}
+
 SLK_img8and32 image64_dither(Image64 *img, const SLK_dither_config *config)
 {
+   SLK_dither_config normalized = *config;
+   slk_dither_config_normalize(&normalized);
+   config = &normalized;
+
    //Convert palette to desired format
    switch(config->color_dist)
    {
@@ -185,18 +277,26 @@ SLK_img8and32 image64_dither(Image64 *img, const SLK_dither_config *config)
       break;
    }
 
+   SlkDitherGuard *guard = NULL;
+   if(slk_dither_is_threshold(config->dither_mode)&&config->flat_protection>0.0f)
+      guard = slk_dither_guard_create(img,config->flat_protection,0.0f,config->alpha_threshold);
+   else if(slk_dither_is_diffusion(config->dither_mode)&&
+           (config->flat_protection>0.0f||config->edge_protection>0.0f))
+      guard = slk_dither_guard_create(img,config->flat_protection,config->edge_protection,config->alpha_threshold);
+
    switch(config->dither_mode)
    {
-   case SLK_DITHER_BAYER8X8: slk_dither_threshold_apply(img,8,slk_dither_threshold_bayer8x8,config); break;
-   case SLK_DITHER_BAYER4X4: slk_dither_threshold_apply(img,4,slk_dither_threshold_bayer4x4,config); break;
-   case SLK_DITHER_BAYER2X2: slk_dither_threshold_apply(img,2,slk_dither_threshold_bayer2x2,config); break;
-   case SLK_DITHER_BAYER5X5: slk_dither_threshold_apply(img,5,slk_dither_threshold_bayer5x5,config); break;
-   case SLK_DITHER_BAYER3X3: slk_dither_threshold_apply(img,3,slk_dither_threshold_bayer3x3,config); break;
-   case SLK_DITHER_CLUSTER8X8: slk_dither_threshold_apply(img,8,slk_dither_threshold_cluster8x8,config); break;
-   case SLK_DITHER_CLUSTER4X4: slk_dither_threshold_apply(img,4,slk_dither_threshold_cluster4x4,config); break;
+   case SLK_DITHER_BAYER8X8: slk_dither_threshold_apply(img,8,slk_dither_threshold_bayer8x8,config,guard); break;
+   case SLK_DITHER_BAYER4X4: slk_dither_threshold_apply(img,4,slk_dither_threshold_bayer4x4,config,guard); break;
+   case SLK_DITHER_BAYER2X2: slk_dither_threshold_apply(img,2,slk_dither_threshold_bayer2x2,config,guard); break;
+   case SLK_DITHER_BAYER5X5: slk_dither_threshold_apply(img,5,slk_dither_threshold_bayer5x5,config,guard); break;
+   case SLK_DITHER_BAYER3X3: slk_dither_threshold_apply(img,3,slk_dither_threshold_bayer3x3,config,guard); break;
+   case SLK_DITHER_CLUSTER8X8: slk_dither_threshold_apply(img,8,slk_dither_threshold_cluster8x8,config,guard); break;
+   case SLK_DITHER_CLUSTER4X4: slk_dither_threshold_apply(img,4,slk_dither_threshold_cluster4x4,config,guard); break;
    default: break;
    }
 
+   SLK_img8and32 result = {NULL,NULL};
    switch(config->dither_mode)
    {
    case SLK_DITHER_NONE:
@@ -207,11 +307,13 @@ SLK_img8and32 image64_dither(Image64 *img, const SLK_dither_config *config)
    case SLK_DITHER_BAYER3X3:
    case SLK_DITHER_CLUSTER8X8:
    case SLK_DITHER_CLUSTER4X4:
-      return slk_dither_closest(img,config);
-   case SLK_DITHER_FLOYD: return slk_dither_floyd(img,config);
-   case SLK_DITHER_FLOYD2: return slk_dither_floyd2(img,config);
+      result = slk_dither_closest(img,config);
+      break;
+   case SLK_DITHER_FLOYD: result = slk_dither_floyd(img,config,guard); break;
+   case SLK_DITHER_FLOYD2: result = slk_dither_floyd2(img,config,guard); break;
    case SLK_DITHER_MEDIAN_CUT:
-      return slk_assign_median(img,config);
+      result = slk_assign_median(img,config);
+      break;
    case SLK_DITHER_STUCKI:
    {
       static const slk_diffusion_kernel_entry kernel[12] = 
@@ -220,7 +322,8 @@ SLK_img8and32 image64_dither(Image64 *img, const SLK_dither_config *config)
          {-2,1,2.f/42.f},{-1,1,4.f/42.f},{0,1,8.f/42.f},{1,1,4.f/42.f},{2,1,2.f/42.f},
          {-2,2,1.f/42.f},{-1,2,2.f/42.f},{0,2,4.f/42.f},{1,2,2.f/42.f},{2,2,1.f/42.f},
       };
-      return slk_dither_diffusion(img,config,kernel,12);
+      result = slk_dither_diffusion(img,config,guard,kernel,12);
+      break;
    }
    case SLK_DITHER_BURKES:
    {
@@ -229,7 +332,8 @@ SLK_img8and32 image64_dither(Image64 *img, const SLK_dither_config *config)
                                        { 1,0,8.f/32.f},{ 2,0,4.f/32.f},
          {-2,1,2.f/32.f},{-1,1,4.f/32.f},{0,1,8.f/32.f},{1,1,4.f/32.f},{2,1,2.f/32.f},
       };
-      return slk_dither_diffusion(img,config,kernel,7);
+      result = slk_dither_diffusion(img,config,guard,kernel,7);
+      break;
    }
    case SLK_DITHER_SIERRA:
    {
@@ -239,7 +343,8 @@ SLK_img8and32 image64_dither(Image64 *img, const SLK_dither_config *config)
          {-2,1,2.f/32.f},{-1,1,4.f/32.f},{0,1,5.f/32.f},{1,1,4.f/32.f},{2,1,2.f/32.f},
                           {-1,2,2.f/32.f},{0,2,3.f/32.f},{1,2,2.f/32.f},
       };
-      return slk_dither_diffusion(img,config,kernel,10);
+      result = slk_dither_diffusion(img,config,guard,kernel,10);
+      break;
    }
    case SLK_DITHER_SIERRA_TWOROW:
    {
@@ -248,7 +353,8 @@ SLK_img8and32 image64_dither(Image64 *img, const SLK_dither_config *config)
                                        { 1,0,4.f/16.f},{ 2,0,3.f/16.f},
          {-2,1,1.f/16.f},{-1,1,2.f/16.f},{0,1,3.f/16.f},{1,1,2.f/16.f},{2,1,1.f/16.f},
       };
-      return slk_dither_diffusion(img,config,kernel,7);
+      result = slk_dither_diffusion(img,config,guard,kernel,7);
+      break;
    }
    case SLK_DITHER_SIERRA_LITE:
    {
@@ -257,13 +363,16 @@ SLK_img8and32 image64_dither(Image64 *img, const SLK_dither_config *config)
                           {1,0,2.f/4.f},
          {-1,1,1.f/4.f},{0,1,1.f/4.f},
       };
-      return slk_dither_diffusion(img,config,kernel,3);
+      result = slk_dither_diffusion(img,config,guard,kernel,3);
+      break;
    }
    case SLK_DITHER_PICOCAD:
-      return slk_dither_picocad(img,config);
+      result = slk_dither_picocad(img,config);
+      break;
    }
-   
-   return slk_dither_closest(img,config);
+
+   slk_dither_guard_free(guard);
+   return result;
 }
 
 static SLK_img8and32 slk_dither_closest(Image64 *img, const SLK_dither_config *config)
@@ -539,7 +648,7 @@ static SLK_img8and32 slk_assign_median(Image64 *img, const SLK_dither_config *co
 }
 
 //'size' is the matrix width/height, works for any size now, not just power-of-two
-static void slk_dither_threshold_apply(Image64 *img, int size, const float *threshold, const SLK_dither_config *config)
+static void slk_dither_threshold_apply(Image64 *img, int size, const float *threshold, const SLK_dither_config *config, const SlkDitherGuard *guard)
 {
 #pragma omp parallel for
    for(int y = 0;y<img->height;y++)
@@ -547,17 +656,20 @@ static void slk_dither_threshold_apply(Image64 *img, int size, const float *thre
       for(int x = 0;x<img->width;x++)
       {
          uint64_t p = img->data[y*img->width+x];
+         float amount = config->dither_amount;
+         if(guard!=NULL)
+            amount *= slk_dither_guard_flat_factor(guard,x,y);
          int threshold_id = (y%size)*size+(x%size);
-         uint64_t r = HLH_max(0,HLH_min(0x7fff,(int64_t)color64_r(p)+(int64_t)(0x7fff*(config->dither_amount/8)*(threshold[threshold_id]-0.5f))));
-         uint64_t g = HLH_max(0,HLH_min(0x7fff,(int64_t)color64_g(p)+(int64_t)(0x7fff*(config->dither_amount/8)*(threshold[threshold_id]-0.5f))));
-         uint64_t b = HLH_max(0,HLH_min(0x7fff,(int64_t)color64_b(p)+(int64_t)(0x7fff*(config->dither_amount/8)*(threshold[threshold_id]-0.5f))));
+         uint64_t r = HLH_max(0,HLH_min(0x7fff,(int64_t)color64_r(p)+(int64_t)(0x7fff*(amount/8)*(threshold[threshold_id]-0.5f))));
+         uint64_t g = HLH_max(0,HLH_min(0x7fff,(int64_t)color64_g(p)+(int64_t)(0x7fff*(amount/8)*(threshold[threshold_id]-0.5f))));
+         uint64_t b = HLH_max(0,HLH_min(0x7fff,(int64_t)color64_b(p)+(int64_t)(0x7fff*(amount/8)*(threshold[threshold_id]-0.5f))));
          uint64_t a = color64_a(p);
          img->data[y*img->width+x] = (r)|(g<<16)|(b<<32)|(a<<48);
       }
    }
 }
 
-static SLK_img8and32 slk_dither_floyd(Image64 *img, const SLK_dither_config *config)
+static SLK_img8and32 slk_dither_floyd(Image64 *img, const SLK_dither_config *config, const SlkDitherGuard *guard)
 {
    Image8 *out = image8_new(img->width,img->height);
    Image32 *out32 = image32_new(img->width,img->height);
@@ -581,10 +693,13 @@ static SLK_img8and32 slk_dither_floyd(Image64 *img, const SLK_dither_config *con
          float error_r = (float)color32_r(color64_to_32(p))-(float)color32_r(config->palette[c]);
          float error_g = (float)color32_g(color64_to_32(p))-(float)color32_g(config->palette[c]);
          float error_b = (float)color32_b(color64_to_32(p))-(float)color32_b(config->palette[c]);
-         slk_floyd_apply_error(img,(error_r*7.f)/16.f,(error_g*7.f)/16.f,(error_b*7.f)/16.f,x+1,y);
-         slk_floyd_apply_error(img,(error_r*3.f)/16.f,(error_g*3.f)/16.f,(error_b*3.f)/16.f,x-1,y+1);
-         slk_floyd_apply_error(img,(error_r*5.f)/16.f,(error_g*5.f)/16.f,(error_b*5.f)/16.f,x,y+1);
-         slk_floyd_apply_error(img,(error_r*1.f)/16.f,(error_g*1.f)/16.f,(error_b*1.f)/16.f,x+1,y+1);
+         float base_strength = config->diffusion_strength;
+         if(guard!=NULL)
+            base_strength *= slk_dither_guard_flat_factor(guard,x,y);
+         slk_dither_spread(img,guard,(error_r*7.f)/16.f,(error_g*7.f)/16.f,(error_b*7.f)/16.f,x,y,x+1,y,base_strength);
+         slk_dither_spread(img,guard,(error_r*3.f)/16.f,(error_g*3.f)/16.f,(error_b*3.f)/16.f,x,y,x-1,y+1,base_strength);
+         slk_dither_spread(img,guard,(error_r*5.f)/16.f,(error_g*5.f)/16.f,(error_b*5.f)/16.f,x,y,x,y+1,base_strength);
+         slk_dither_spread(img,guard,(error_r*1.f)/16.f,(error_g*1.f)/16.f,(error_b*1.f)/16.f,x,y,x+1,y+1,base_strength);
 
          out->data[y*img->width+x] = c;
          out32->data[y * img->width + x] = out->palette[out->data[y * img->width +x]];
@@ -594,7 +709,7 @@ static SLK_img8and32 slk_dither_floyd(Image64 *img, const SLK_dither_config *con
    return (SLK_img8and32){out, out32};
 }
 
-static SLK_img8and32 slk_dither_floyd2(Image64 *img, const SLK_dither_config *config)
+static SLK_img8and32 slk_dither_floyd2(Image64 *img, const SLK_dither_config *config, const SlkDitherGuard *guard)
 {
    Image8 *out = image8_new(img->width,img->height);
    Image32 *out32 = image32_new(img->width,img->height);
@@ -619,10 +734,13 @@ static SLK_img8and32 slk_dither_floyd2(Image64 *img, const SLK_dither_config *co
          error+=(float)color32_g(color64_to_32(p))-(float)color32_g(config->palette[c]);
          error+=(float)color32_b(color64_to_32(p))-(float)color32_b(config->palette[c]);
          error/=3.f;
-         slk_floyd_apply_error(img,(error*7.f)/16.f,(error*7.f)/16.f,(error*7.f)/16.f,x+1,y);
-         slk_floyd_apply_error(img,(error*3.f)/16.f,(error*3.f)/16.f,(error*3.f)/16.f,x-1,y+1);
-         slk_floyd_apply_error(img,(error*5.f)/16.f,(error*5.f)/16.f,(error*5.f)/16.f,x,y+1);
-         slk_floyd_apply_error(img,(error*1.f)/16.f,(error*1.f)/16.f,(error*1.f)/16.f,x+1,y+1);
+         float base_strength = config->diffusion_strength;
+         if(guard!=NULL)
+            base_strength *= slk_dither_guard_flat_factor(guard,x,y);
+         slk_dither_spread(img,guard,(error*7.f)/16.f,(error*7.f)/16.f,(error*7.f)/16.f,x,y,x+1,y,base_strength);
+         slk_dither_spread(img,guard,(error*3.f)/16.f,(error*3.f)/16.f,(error*3.f)/16.f,x,y,x-1,y+1,base_strength);
+         slk_dither_spread(img,guard,(error*5.f)/16.f,(error*5.f)/16.f,(error*5.f)/16.f,x,y,x,y+1,base_strength);
+         slk_dither_spread(img,guard,(error*1.f)/16.f,(error*1.f)/16.f,(error*1.f)/16.f,x,y,x+1,y+1,base_strength);
 
          out->data[y*img->width+x] = c;
          out32->data[y*img->width+x] = out->palette[out->data[y * img->width + x]];
@@ -647,7 +765,7 @@ static void slk_floyd_apply_error(Image64 *img, float er, float eg, float eb, in
 }
 
 //Generic error-diffusion, kernel decides which algorithm (Stucki/Burkes/Sierra/...)
-static SLK_img8and32 slk_dither_diffusion(Image64 *img, const SLK_dither_config *config, const slk_diffusion_kernel_entry *kernel, int kernel_count)
+static SLK_img8and32 slk_dither_diffusion(Image64 *img, const SLK_dither_config *config, const SlkDitherGuard *guard, const slk_diffusion_kernel_entry *kernel, int kernel_count)
 {
    Image8 *out = image8_new(img->width,img->height);
    Image32 *out32 = image32_new(img->width,img->height);
@@ -671,9 +789,13 @@ static SLK_img8and32 slk_dither_diffusion(Image64 *img, const SLK_dither_config 
          float error_r = (float)color32_r(color64_to_32(p))-(float)color32_r(config->palette[c]);
          float error_g = (float)color32_g(color64_to_32(p))-(float)color32_g(config->palette[c]);
          float error_b = (float)color32_b(color64_to_32(p))-(float)color32_b(config->palette[c]);
+         float base_strength = config->diffusion_strength;
+         if(guard!=NULL)
+            base_strength *= slk_dither_guard_flat_factor(guard,x,y);
 
          for(int k = 0;k<kernel_count;k++)
-            slk_floyd_apply_error(img,error_r*kernel[k].w,error_g*kernel[k].w,error_b*kernel[k].w,x+kernel[k].dx,y+kernel[k].dy);
+            slk_dither_spread(img,guard,error_r*kernel[k].w,error_g*kernel[k].w,error_b*kernel[k].w,
+                              x,y,x+kernel[k].dx,y+kernel[k].dy,base_strength);
 
          out->data[y*img->width+x] = c;
          out32->data[y*img->width+x] = out->palette[out->data[y*img->width+x]];

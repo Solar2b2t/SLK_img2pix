@@ -74,7 +74,9 @@ static float hue = 0.f;
 static float gamma = 1.f;
 static int kmeanspp = 0;
 static SLK_dither_config dither_config = {.alpha_threshold = 128, .dither_mode = SLK_DITHER_BAYER4X4, .color_dist = SLK_RGB_REDMEAN,
-                                   .target_colors = 8, .dither_amount = 0.2f, .palette_colors = 256, .palette =
+                                   .target_colors = 8, .dither_amount = 0.2f,
+                                   .diffusion_strength = 1.0f, .flat_protection = 0.0f, .edge_protection = 0.0f,
+                                   .palette_colors = 256, .palette =
    {
       0xffff00ff, 0xff000000, 0xff080808, 0xff0f0f0f, 0xff1f1f1f, 0xff2f2f2f, 0xff3f3f3f, 0xff4b4b4b,
       0xff5b5b5b, 0xff6b6b6b, 0xff7b7b7b, 0xff8b8b8b, 0xff9b9b9b, 0xffababab, 0xffbbbbbb, 0xffcbcbcb,
@@ -239,6 +241,10 @@ static int slk_load_preset(const char *path)
    tint_blue = HLH_json_get_object_integer(&root->root,HLH_string_lit("tint_blue"),255);
    dither_config.alpha_threshold = HLH_json_get_object_integer(&root->root,HLH_string_lit("dither_alpha_threshold"),128);
    dither_config.dither_amount = HLH_json_get_object_real(&root->root,HLH_string_lit("dither_dither_amount"),0.2f);
+   dither_config.diffusion_strength = (float)HLH_json_get_object_real(&root->root,HLH_string_lit("dither_diffusion_strength"),1.0f);
+   dither_config.flat_protection = (float)HLH_json_get_object_real(&root->root,HLH_string_lit("dither_flat_protection"),0.0f);
+   dither_config.edge_protection = (float)HLH_json_get_object_real(&root->root,HLH_string_lit("dither_edge_protection"),0.0f);
+   slk_dither_config_normalize(&dither_config);
    dither_config.target_colors = HLH_json_get_object_integer(&root->root,HLH_string_lit("dither_target_colors"),8);
    dither_config.dither_mode = HLH_json_get_object_integer(&root->root,HLH_string_lit("dither_dither_mode"),2);
    dither_config.color_dist = HLH_json_get_object_integer(&root->root,HLH_string_lit("dither_color_dist"),2);
@@ -484,6 +490,9 @@ static void dump_defaults()
    HLH_json_object_add_boolean(&root->root,HLH_string_lit("kmeanspp"),kmeanspp);
    HLH_json_object_add_integer(&root->root,HLH_string_lit("dither_alpha_threshold"),dither_config.alpha_threshold);
    HLH_json_object_add_real(&root->root,HLH_string_lit("dither_dither_amount"),dither_config.dither_amount);
+   HLH_json_object_add_real(&root->root,HLH_string_lit("dither_diffusion_strength"),dither_config.diffusion_strength);
+   HLH_json_object_add_real(&root->root,HLH_string_lit("dither_flat_protection"),dither_config.flat_protection);
+   HLH_json_object_add_real(&root->root,HLH_string_lit("dither_edge_protection"),dither_config.edge_protection);
    HLH_json_object_add_integer(&root->root,HLH_string_lit("dither_target_colors"),dither_config.target_colors);
    HLH_json_object_add_integer(&root->root,HLH_string_lit("dither_dither_mode"),dither_config.dither_mode);
    HLH_json_object_add_integer(&root->root,HLH_string_lit("dither_color_dist"),dither_config.color_dist);
@@ -668,6 +677,9 @@ static Lua_field lua_fields[] =
    {"tint_blue",&tint_blue,LUA_FIELD_U8},
    {"dither_alpha_threshold",&dither_config.alpha_threshold,LUA_FIELD_INT},
    {"dither_amount",&dither_config.dither_amount,LUA_FIELD_FLOAT},
+   {"diffusion_strength",&dither_config.diffusion_strength,LUA_FIELD_FLOAT},
+   {"flat_protection",&dither_config.flat_protection,LUA_FIELD_FLOAT},
+   {"edge_protection",&dither_config.edge_protection,LUA_FIELD_FLOAT},
    {"target_colors",&dither_config.target_colors,LUA_FIELD_INT},
    {"dither_mode",&dither_config.dither_mode,LUA_FIELD_INT},
    {"color_dist",&dither_config.color_dist,LUA_FIELD_INT},

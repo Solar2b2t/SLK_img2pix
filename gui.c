@@ -74,6 +74,9 @@ typedef enum
    SLIDER_SCALE_Y,
    SLIDER_ALPHA_THRESHOLD,
    SLIDER_DITHER_AMOUNT,
+   SLIDER_DIFFUSION_STRENGTH,
+   SLIDER_FLAT_PROTECTION,
+   SLIDER_EDGE_PROTECTION,
    SLIDER_TARGET_COLORS,
    SLIDER_SHARP,
    SLIDER_BRIGHTNESS,
@@ -103,6 +106,9 @@ typedef enum
    BUTTON_SHARP,
    BUTTON_ALPHA_THRESHOLD,
    BUTTON_DITHER_AMOUNT,
+   BUTTON_DIFFUSION_STRENGTH,
+   BUTTON_FLAT_PROTECTION,
+   BUTTON_EDGE_PROTECTION,
    BUTTON_TARGET_COLORS,
    BUTTON_COLOR_COUNT,
    BUTTON_COLOR_RED,
@@ -130,6 +136,9 @@ typedef enum
    ENTRY_SHARP,
    ENTRY_ALPHA_THRESHOLD,
    ENTRY_DITHER_AMOUNT,
+   ENTRY_DIFFUSION_STRENGTH,
+   ENTRY_FLAT_PROTECTION,
+   ENTRY_EDGE_PROTECTION,
    ENTRY_TARGET_COLORS,
    ENTRY_COLOR_COUNT,
    ENTRY_COLOR_RED,
@@ -215,6 +224,9 @@ static struct
    HLH_gui_slider *slider_gamma;
    HLH_gui_slider *slider_alpha_threshold;
    HLH_gui_slider *slider_dither_amount;
+   HLH_gui_slider *slider_diffusion_strength;
+   HLH_gui_slider *slider_flat_protection;
+   HLH_gui_slider *slider_edge_protection;
    HLH_gui_slider *slider_target_colors;
    HLH_gui_slider *slider_color_count;
    HLH_gui_slider *slider_color_red;
@@ -235,6 +247,9 @@ static struct
    HLH_gui_entry *entry_sharp;
    HLH_gui_entry *entry_alpha_threshold;
    HLH_gui_entry *entry_dither_amount;
+   HLH_gui_entry *entry_diffusion_strength;
+   HLH_gui_entry *entry_flat_protection;
+   HLH_gui_entry *entry_edge_protection;
    HLH_gui_entry *entry_target_colors;
    HLH_gui_entry *entry_color_count;
    HLH_gui_entry *entry_color_red;
@@ -307,7 +322,7 @@ static float saturation = 1.f;
 static float hue = 0.f;
 static float gamma = 1.f;
 static int kmeanspp = 0;
-static SLK_dither_config dither_config = {.alpha_threshold = 128};
+static SLK_dither_config dither_config = {.alpha_threshold = 128, .diffusion_strength = 1.0f, .flat_protection = 0.0f, .edge_protection = 0.0f};
 static uint8_t tint_red = 255;
 static uint8_t tint_green = 255;
 static uint8_t tint_blue = 255;
@@ -761,8 +776,17 @@ void gui_construct(void)
       gui_groups_dither[1] = HLH_gui_group_create(&gui_groups_left[1]->e,(HLH_gui_flags){.fill_x = true});
       gui_groups_dither[2] = HLH_gui_group_create(&gui_groups_left[1]->e,(HLH_gui_flags){.fill_x = true});
 
-      HLH_gui_label_create(&gui_groups_dither[1]->e,(HLH_gui_flags){.fill_x = true},"Dither amount");
+      HLH_gui_label_create(&gui_groups_dither[1]->e,(HLH_gui_flags){.fill_x = true},"Ordered dither strength");
       SLIDER(&gui_groups_dither[1]->e,dither_amount,DITHER_AMOUNT)
+
+      HLH_gui_label_create(&gui_groups_dither[1]->e,(HLH_gui_flags){.fill_x = true},"Diffusion strength");
+      SLIDER(&gui_groups_dither[1]->e,diffusion_strength,DIFFUSION_STRENGTH)
+
+      HLH_gui_label_create(&gui_groups_dither[1]->e,(HLH_gui_flags){.fill_x = true},"Flat protection");
+      SLIDER(&gui_groups_dither[1]->e,flat_protection,FLAT_PROTECTION)
+
+      HLH_gui_label_create(&gui_groups_dither[1]->e,(HLH_gui_flags){.fill_x = true},"Edge protection");
+      SLIDER(&gui_groups_dither[1]->e,edge_protection,EDGE_PROTECTION)
 
       HLH_gui_label_create(&gui_groups_dither[2]->e,(HLH_gui_flags){.fill_x = true},"Target colors");
       SLIDER(&gui_groups_dither[2]->e,target_colors,TARGET_COLORS)
@@ -1404,6 +1428,9 @@ static int64_t menu_save_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, vo
          HLH_json_object_add_boolean(&root->root,HLH_string_lit("kmeanspp"),kmeanspp);
          HLH_json_object_add_integer(&root->root,HLH_string_lit("dither_alpha_threshold"),dither_config.alpha_threshold);
          HLH_json_object_add_real(&root->root,HLH_string_lit("dither_dither_amount"),dither_config.dither_amount);
+         HLH_json_object_add_real(&root->root,HLH_string_lit("dither_diffusion_strength"),dither_config.diffusion_strength);
+         HLH_json_object_add_real(&root->root,HLH_string_lit("dither_flat_protection"),dither_config.flat_protection);
+         HLH_json_object_add_real(&root->root,HLH_string_lit("dither_edge_protection"),dither_config.edge_protection);
          HLH_json_object_add_integer(&root->root,HLH_string_lit("dither_target_colors"),dither_config.target_colors);
          HLH_json_object_add_integer(&root->root,HLH_string_lit("dither_dither_mode"),dither_config.dither_mode);
          HLH_json_object_add_integer(&root->root,HLH_string_lit("dither_color_dist"),dither_config.color_dist);
@@ -1517,6 +1544,27 @@ static int64_t slider_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void 
          dither_config.dither_amount = (float)s->value/500.f;
          snprintf(buffer,512,"%.2f",dither_config.dither_amount);
          HLH_gui_entry_set(gui.entry_dither_amount,buffer);
+         gui_process(3);
+      }
+      else if(s->e.usr==SLIDER_DIFFUSION_STRENGTH)
+      {
+         dither_config.diffusion_strength = (float)s->value/500.f;
+         snprintf(buffer,512,"%.2f",dither_config.diffusion_strength);
+         HLH_gui_entry_set(gui.entry_diffusion_strength,buffer);
+         gui_process(3);
+      }
+      else if(s->e.usr==SLIDER_FLAT_PROTECTION)
+      {
+         dither_config.flat_protection = (float)s->value/500.f;
+         snprintf(buffer,512,"%.2f",dither_config.flat_protection);
+         HLH_gui_entry_set(gui.entry_flat_protection,buffer);
+         gui_process(3);
+      }
+      else if(s->e.usr==SLIDER_EDGE_PROTECTION)
+      {
+         dither_config.edge_protection = (float)s->value/500.f;
+         snprintf(buffer,512,"%.2f",dither_config.edge_protection);
+         HLH_gui_entry_set(gui.entry_edge_protection,buffer);
          gui_process(3);
       }
       else if(s->e.usr==SLIDER_TARGET_COLORS)
@@ -1696,6 +1744,21 @@ static int64_t entry_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *
          float value = strtof(entry->entry,NULL);
          HLH_gui_slider_set(gui.slider_dither_amount,(int)(value*500.f),500,1,1);
       }
+      else if(entry->e.usr==ENTRY_DIFFUSION_STRENGTH)
+      {
+         float value = strtof(entry->entry,NULL);
+         HLH_gui_slider_set(gui.slider_diffusion_strength,(int)(value*500.f),500,1,1);
+      }
+      else if(entry->e.usr==ENTRY_FLAT_PROTECTION)
+      {
+         float value = strtof(entry->entry,NULL);
+         HLH_gui_slider_set(gui.slider_flat_protection,(int)(value*500.f),500,1,1);
+      }
+      else if(entry->e.usr==ENTRY_EDGE_PROTECTION)
+      {
+         float value = strtof(entry->entry,NULL);
+         HLH_gui_slider_set(gui.slider_edge_protection,(int)(value*500.f),500,1,1);
+      }
       else if(entry->e.usr==ENTRY_TARGET_COLORS)
       {
          int value = (int)strtol(entry->entry,NULL,10);
@@ -1818,6 +1881,12 @@ static int64_t button_add_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, v
          HLH_gui_slider_set(gui.slider_alpha_threshold,dither_config.alpha_threshold+8,255,1,1);
       else if(button->e.usr==BUTTON_DITHER_AMOUNT)
          HLH_gui_slider_set(gui.slider_dither_amount,(int)((dither_config.dither_amount+0.1f)*500.f),500,1,1);
+      else if(button->e.usr==BUTTON_DIFFUSION_STRENGTH)
+         HLH_gui_slider_set(gui.slider_diffusion_strength,(int)((dither_config.diffusion_strength+0.1f)*500.f),500,1,1);
+      else if(button->e.usr==BUTTON_FLAT_PROTECTION)
+         HLH_gui_slider_set(gui.slider_flat_protection,(int)((dither_config.flat_protection+0.1f)*500.f),500,1,1);
+      else if(button->e.usr==BUTTON_EDGE_PROTECTION)
+         HLH_gui_slider_set(gui.slider_edge_protection,(int)((dither_config.edge_protection+0.1f)*500.f),500,1,1);
       else if(button->e.usr==BUTTON_TARGET_COLORS)
          HLH_gui_slider_set(gui.slider_target_colors,dither_config.target_colors+1-1,255,1,1);
       else if(button->e.usr==BUTTON_COLOR_COUNT)
@@ -1874,6 +1943,12 @@ static int64_t button_sub_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, v
          HLH_gui_slider_set(gui.slider_alpha_threshold,dither_config.alpha_threshold-8,255,1,1);
       else if(button->e.usr==BUTTON_DITHER_AMOUNT)
          HLH_gui_slider_set(gui.slider_dither_amount,(int)((dither_config.dither_amount-0.1f)*500.f),500,1,1);
+      else if(button->e.usr==BUTTON_DIFFUSION_STRENGTH)
+         HLH_gui_slider_set(gui.slider_diffusion_strength,(int)((dither_config.diffusion_strength-0.1f)*500.f),500,1,1);
+      else if(button->e.usr==BUTTON_FLAT_PROTECTION)
+         HLH_gui_slider_set(gui.slider_flat_protection,(int)((dither_config.flat_protection-0.1f)*500.f),500,1,1);
+      else if(button->e.usr==BUTTON_EDGE_PROTECTION)
+         HLH_gui_slider_set(gui.slider_edge_protection,(int)((dither_config.edge_protection-0.1f)*500.f),500,1,1);
       else if(button->e.usr==BUTTON_TARGET_COLORS)
          HLH_gui_slider_set(gui.slider_target_colors,dither_config.target_colors-1-1,255,1,1);
       else if(button->e.usr==BUTTON_COLOR_COUNT)
@@ -2367,6 +2442,9 @@ void gui_load_preset(FILE *f)
       tint_blue = 255;
       dither_config.alpha_threshold = 128;
       dither_config.dither_amount = 0.2f;
+      dither_config.diffusion_strength = 1.0f;
+      dither_config.flat_protection = 0.0f;
+      dither_config.edge_protection = 0.0f;
       //dither_config.use_median = 0;
       dither_config.dither_mode = SLK_DITHER_NONE;
       dither_config.color_dist = SLK_RGB_REDMEAN;
@@ -2644,6 +2722,9 @@ static int64_t main_window_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, 
          HLH_json_object_add_boolean(&root->root,HLH_string_lit("kmeanspp"),kmeanspp);
          HLH_json_object_add_integer(&root->root,HLH_string_lit("dither_alpha_threshold"),dither_config.alpha_threshold);
          HLH_json_object_add_real(&root->root,HLH_string_lit("dither_dither_amount"),dither_config.dither_amount);
+         HLH_json_object_add_real(&root->root,HLH_string_lit("dither_diffusion_strength"),dither_config.diffusion_strength);
+         HLH_json_object_add_real(&root->root,HLH_string_lit("dither_flat_protection"),dither_config.flat_protection);
+         HLH_json_object_add_real(&root->root,HLH_string_lit("dither_edge_protection"),dither_config.edge_protection);
          HLH_json_object_add_integer(&root->root,HLH_string_lit("dither_target_colors"),dither_config.target_colors);
          HLH_json_object_add_integer(&root->root,HLH_string_lit("dither_dither_mode"),dither_config.dither_mode);
          HLH_json_object_add_integer(&root->root,HLH_string_lit("dither_color_dist"),dither_config.color_dist);
@@ -2958,6 +3039,9 @@ static Lua_field lua_fields[] =
    {"tint_blue",&tint_blue,LUA_FIELD_U8},
    {"dither_alpha_threshold",&dither_config.alpha_threshold,LUA_FIELD_INT},
    {"dither_amount",&dither_config.dither_amount,LUA_FIELD_FLOAT},
+   {"diffusion_strength",&dither_config.diffusion_strength,LUA_FIELD_FLOAT},
+   {"flat_protection",&dither_config.flat_protection,LUA_FIELD_FLOAT},
+   {"edge_protection",&dither_config.edge_protection,LUA_FIELD_FLOAT},
    {"target_colors",&dither_config.target_colors,LUA_FIELD_INT},
    {"dither_mode",&dither_config.dither_mode,LUA_FIELD_INT},
    {"color_dist",&dither_config.color_dist,LUA_FIELD_INT},
