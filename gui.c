@@ -41,6 +41,9 @@ You should have received a copy of the CC0 Public Domain Dedication along with t
 #include "util.h"
 #include "gui.h"
 #include "slk_canvas.h"
+#include "cleanup.h"
+#include "palette_builtin.h"
+#include "slk_limits.h"
 //-------------------------------------
 
 //#defines
@@ -92,6 +95,10 @@ typedef enum
    SLIDER_TINT_GREEN,
    SLIDER_TINT_BLUE,
    SLIDER_MAPART_ALPHA,
+   SLIDER_CLEANUP_MIN,
+   SLIDER_CLEANUP_STRENGTH,
+   SLIDER_MAP_COLS,
+   SLIDER_MAP_ROWS,
 }Slider_id;
 
 typedef enum
@@ -122,6 +129,10 @@ typedef enum
    BUTTON_SATURATION,
    BUTTON_HUE,
    BUTTON_GAMMA,
+   BUTTON_CLEANUP_MIN,
+   BUTTON_CLEANUP_STRENGTH,
+   BUTTON_MAP_COLS,
+   BUTTON_MAP_ROWS,
 }Button_id;
 
 typedef enum
@@ -157,6 +168,10 @@ typedef enum
    ENTRY_THEME_BEVEL_DARK,
    ENTRY_THEME_BEVEL_LIGHT,
    ENTRY_THEME_TEXT,
+   ENTRY_CLEANUP_MIN,
+   ENTRY_CLEANUP_STRENGTH,
+   ENTRY_MAP_COLS,
+   ENTRY_MAP_ROWS,
 }Entry_id;
 
 typedef enum
@@ -172,6 +187,8 @@ typedef enum
    CHECKBUTTON_MAPART_COLOR,
    CHECKBUTTON_MAPART_REFERENCE,
    CHECKBUTTON_MAPART_COMPARE,
+   CHECKBUTTON_CLEANUP,
+   CHECKBUTTON_CLEANUP_PROTECT,
 }Checkbutton_id;
 //-------------------------------------
 
@@ -236,6 +253,10 @@ static struct
    HLH_gui_slider *slider_tint_green;
    HLH_gui_slider *slider_tint_blue;
    HLH_gui_slider *slider_mapart_alpha;
+   HLH_gui_slider *slider_cleanup_min;
+   HLH_gui_slider *slider_cleanup_strength;
+   HLH_gui_slider *slider_map_cols;
+   HLH_gui_slider *slider_map_rows;
 
    HLH_gui_entry *entry_blur;
    HLH_gui_entry *entry_x_off;
@@ -263,6 +284,10 @@ static struct
    HLH_gui_entry *entry_saturation;
    HLH_gui_entry *entry_hue;
    HLH_gui_entry *entry_gamma;
+   HLH_gui_entry *entry_cleanup_min;
+   HLH_gui_entry *entry_cleanup_strength;
+   HLH_gui_entry *entry_map_cols;
+   HLH_gui_entry *entry_map_rows;
 
    HLH_gui_entry *entry_theme_bg;
    HLH_gui_entry *entry_theme_border;
@@ -272,13 +297,16 @@ static struct
 
    HLH_gui_group *group_palette;
 
-   HLH_gui_radiobutton *sample_sample_mode[5];
+   HLH_gui_radiobutton *sample_sample_mode[6];
    HLH_gui_radiobutton *sample_scale_mode[2];
-   HLH_gui_radiobutton *dither_dither_mode[17];
-   HLH_gui_radiobutton *dither_color_dist[6];
+   HLH_gui_radiobutton *dither_dither_mode[18];
+   HLH_gui_radiobutton *dither_color_dist[7];
+   HLH_gui_radiobutton *palette_builtin[8];
    HLH_gui_radiobutton *palette_colors[256];
 
    HLH_gui_checkbutton *dither_median;
+   HLH_gui_checkbutton *cleanup_check;
+   HLH_gui_checkbutton *cleanup_protect_check;
    HLH_gui_checkbutton *palette_kmeanspp;
 
    bool dialog_open;
@@ -308,6 +336,13 @@ static int block_process = 0;
 static int color_selected = 0;
 static float blur_amount = 0;
 static int sample_mode = 0;
+
+static int map_grid_cols = 1;
+static int map_grid_rows = 1;
+static int cleanup_enabled = 0;
+static int cleanup_min_region = 4;
+static float cleanup_strength = 0.35f;
+static int cleanup_protect_details = 1;
 static float x_offset = 0.f;
 static float y_offset = 0.f;
 static int scale_relative = 0;
@@ -341,6 +376,7 @@ static int64_t rb_radiobutton_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t d
 static int64_t radiobutton_sample_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp);
 static int64_t radiobutton_scale_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp);
 static int64_t radiobutton_palette_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp);
+static int64_t radiobutton_palette_builtin_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp);
 static int64_t radiobutton_batch_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp);
 static int64_t slider_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp);
 static int64_t entry_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp);
@@ -461,6 +497,7 @@ static void radiobutton_palette_draw(HLH_gui_radiobutton *r);
 static void ui_construct_batch();
 
 static void gui_process(int from);
+static void gui_cleanup_output(SLK_img8and32 *out, const Image64 *source);
 static void gui_refresh_settings_widgets(void);
 static void ui_construct_script(void);
 //-------------------------------------
@@ -547,6 +584,10 @@ void gui_construct(void)
       HLH_gui_label_create(&gui_groups_sample[0]->e,(HLH_gui_flags){.fill_x = true},"Height");
       SLIDER(&gui_groups_sample[0]->e,height,HEIGHT)
 
+      HLH_gui_label_create(&gui_groups_sample[0]->e,(HLH_gui_flags){.fill_x = true},"Map grid columns");
+      SLIDER(&gui_groups_sample[0]->e,map_cols,MAP_COLS)
+      HLH_gui_label_create(&gui_groups_sample[0]->e,(HLH_gui_flags){.fill_x = true},"Map grid rows");
+      SLIDER(&gui_groups_sample[0]->e,map_rows,MAP_ROWS)
 
       gui_groups_sample[1] = HLH_gui_group_create(&gui_groups_left[0]->e,(HLH_gui_flags){.fill_x = true});
       HLH_gui_label_create(&gui_groups_sample[1]->e,(HLH_gui_flags){.fill_x = true},"Scale X");
@@ -594,6 +635,10 @@ void gui_construct(void)
       r->e.usr = 4;
       r->e.msg_usr = radiobutton_sample_msg;
       gui.sample_sample_mode[4] = r;
+      r = HLH_gui_radiobutton_create(&group_sample->e,(HLH_gui_flags){.fill_x = true, .style = 1},"Area   ",NULL);
+      r->e.usr = 5;
+      r->e.msg_usr = radiobutton_sample_msg;
+      gui.sample_sample_mode[5] = r;
       HLH_gui_radiobutton_set(first,1,1);
       const char *bar_sample[1] = {"Nearest  \x1f"};
       gui_bar_sample = HLH_gui_menubar_create(&gui_groups_left[0]->e,(HLH_gui_flags){.center_x= true, .layout = HLH_GUI_LAYOUT_HORIZONTAL},
@@ -671,6 +716,11 @@ void gui_construct(void)
       r->e.usr = 5;
       r->e.msg_usr = radiobutton_distance_msg;
       gui.dither_color_dist[5] = r;
+      r = HLH_gui_radiobutton_create(&group_distance->e,
+                                     (HLH_gui_flags){.style = 1, .fill_x = true},"Oklab        ",NULL);
+      r->e.usr = 6;
+      r->e.msg_usr = radiobutton_distance_msg;
+      gui.dither_color_dist[6] = r;
       HLH_gui_radiobutton_set(first,1,1);
       const char *bar_distance[1] = {"RGB Euclidian \x1f"};
       gui_bar_distance = HLH_gui_menubar_create(&gui_groups_left[1]->e,
@@ -767,6 +817,11 @@ void gui_construct(void)
       r->e.usr = 16;
       r->e.msg_usr = radiobutton_dither_msg;
       gui.dither_dither_mode[16] = r;
+      r = HLH_gui_radiobutton_create(&group_dither->e,
+                                     (HLH_gui_flags){.style = 1, .fill_x = true},"Atkinson         ",NULL);
+      r->e.usr = 17;
+      r->e.msg_usr = radiobutton_dither_msg;
+      gui.dither_dither_mode[17] = r;
       const char *bar_dither[1] = {"Bayer 4x4         \x1f"};
       gui_bar_dither = HLH_gui_menubar_create(&gui_groups_left[1]->e,
                        (HLH_gui_flags){.center_x = true, .layout = HLH_GUI_LAYOUT_HORIZONTAL},
@@ -787,6 +842,23 @@ void gui_construct(void)
 
       HLH_gui_label_create(&gui_groups_dither[1]->e,(HLH_gui_flags){.fill_x = true},"Edge protection");
       SLIDER(&gui_groups_dither[1]->e,edge_protection,EDGE_PROTECTION)
+
+      HLH_gui_checkbutton *cleanup = HLH_gui_checkbutton_create(&gui_groups_dither[1]->e,
+                                      (HLH_gui_flags){.fill_x = true},"Pixel cleanup",NULL);
+      cleanup->e.usr = CHECKBUTTON_CLEANUP;
+      cleanup->e.msg_usr = checkbutton_msg;
+      HLH_gui_checkbutton *cleanup_protect = HLH_gui_checkbutton_create(&gui_groups_dither[1]->e,
+                                      (HLH_gui_flags){.fill_x = true},"Protect details",NULL);
+      cleanup_protect->e.usr = CHECKBUTTON_CLEANUP_PROTECT;
+      cleanup_protect->e.msg_usr = checkbutton_msg;
+      gui.cleanup_check = cleanup;
+      gui.cleanup_protect_check = cleanup_protect;
+
+      HLH_gui_label_create(&gui_groups_dither[1]->e,(HLH_gui_flags){.fill_x = true},"Cleanup min region");
+      SLIDER(&gui_groups_dither[1]->e,cleanup_min,CLEANUP_MIN)
+
+      HLH_gui_label_create(&gui_groups_dither[1]->e,(HLH_gui_flags){.fill_x = true},"Cleanup strength");
+      SLIDER(&gui_groups_dither[1]->e,cleanup_strength,CLEANUP_STRENGTH)
 
       HLH_gui_label_create(&gui_groups_dither[2]->e,(HLH_gui_flags){.fill_x = true},"Target colors");
       SLIDER(&gui_groups_dither[2]->e,target_colors,TARGET_COLORS)
@@ -809,6 +881,26 @@ void gui_construct(void)
       HLH_gui_group *group = NULL;
       gui_groups_left[2] = HLH_gui_group_create(&group_left->e,(HLH_gui_flags)
       {.fill_x = true, .fill_y = true, .layout = HLH_GUI_LAYOUT_VERTICAL});
+
+      HLH_gui_label_create(&gui_groups_left[2]->e,(HLH_gui_flags){.fill_x = true},"Built-in palette");
+      HLH_gui_group *group_palette_builtin = HLH_gui_group_create(&gui_groups_left[2]->e.window->e,
+                                       (HLH_gui_flags){.no_parent = true, .overlay = true, .style = 1});
+      int builtin_count = slk_palette_builtin_count();
+      if(builtin_count>8)
+         builtin_count = 8;
+      for(int i = 0;i<builtin_count;i++)
+      {
+         HLH_gui_radiobutton *r = HLH_gui_radiobutton_create(&group_palette_builtin->e,
+                                     (HLH_gui_flags){.style = 1, .fill_x = true},
+                                     slk_palette_builtin_name(i),NULL);
+         r->e.usr = (uint64_t)i;
+         r->e.msg_usr = radiobutton_palette_builtin_msg;
+         gui.palette_builtin[i] = r;
+      }
+      const char *bar_palette_builtin[1] = {"Built-in palette \x1f"};
+      HLH_gui_menubar_create(&gui_groups_left[2]->e,(HLH_gui_flags){.layout = HLH_GUI_LAYOUT_HORIZONTAL},
+                             (HLH_gui_flags){},bar_palette_builtin,
+                             (HLH_gui_element **)&group_palette_builtin,1,NULL);
 
       //Palette buttons
       HLH_gui_group *group_pal = HLH_gui_group_create(&gui_groups_left[2]->e,
@@ -1367,7 +1459,10 @@ static int64_t menu_save_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, vo
                image64_gamma(sampled,gamma);
                image64_tint(sampled,tint_red,tint_green,tint_blue);
 
+               Image64 *cleanup_src = (cleanup_enabled&&cleanup_protect_details)?image64_dup(sampled):NULL;
                SLK_img8and32 foutput = image64_dither(sampled,&dither_config);
+               gui_cleanup_output(&foutput,cleanup_src);
+               free(cleanup_src);
                free(sampled);
 
                gif_frames[fidx] = malloc(frame_bytes);
@@ -1431,6 +1526,10 @@ static int64_t menu_save_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, vo
          HLH_json_object_add_real(&root->root,HLH_string_lit("dither_diffusion_strength"),dither_config.diffusion_strength);
          HLH_json_object_add_real(&root->root,HLH_string_lit("dither_flat_protection"),dither_config.flat_protection);
          HLH_json_object_add_real(&root->root,HLH_string_lit("dither_edge_protection"),dither_config.edge_protection);
+         HLH_json_object_add_boolean(&root->root,HLH_string_lit("cleanup_enabled"),cleanup_enabled);
+         HLH_json_object_add_integer(&root->root,HLH_string_lit("cleanup_min_region"),cleanup_min_region);
+         HLH_json_object_add_real(&root->root,HLH_string_lit("cleanup_strength"),cleanup_strength);
+         HLH_json_object_add_boolean(&root->root,HLH_string_lit("cleanup_protect_details"),cleanup_protect_details);
          HLH_json_object_add_integer(&root->root,HLH_string_lit("dither_target_colors"),dither_config.target_colors);
          HLH_json_object_add_integer(&root->root,HLH_string_lit("dither_dither_mode"),dither_config.dither_mode);
          HLH_json_object_add_integer(&root->root,HLH_string_lit("dither_color_dist"),dither_config.color_dist);
@@ -1566,6 +1665,39 @@ static int64_t slider_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void 
          snprintf(buffer,512,"%.2f",dither_config.edge_protection);
          HLH_gui_entry_set(gui.entry_edge_protection,buffer);
          gui_process(3);
+      }
+      else if(s->e.usr==SLIDER_CLEANUP_MIN)
+      {
+         cleanup_min_region = s->value+1;
+         snprintf(buffer,512,"%d",cleanup_min_region);
+         HLH_gui_entry_set(gui.entry_cleanup_min,buffer);
+         gui_process(3);
+      }
+      else if(s->e.usr==SLIDER_CLEANUP_STRENGTH)
+      {
+         cleanup_strength = (float)s->value/100.f;
+         snprintf(buffer,512,"%.2f",cleanup_strength);
+         HLH_gui_entry_set(gui.entry_cleanup_strength,buffer);
+         gui_process(3);
+      }
+      else if(s->e.usr==SLIDER_MAP_COLS||s->e.usr==SLIDER_MAP_ROWS)
+      {
+         if(s->e.usr==SLIDER_MAP_COLS)
+            map_grid_cols = s->value+1;
+         else
+            map_grid_rows = s->value+1;
+         int mw = 0;
+         int mh = 0;
+         if(slk_map_grid_dimensions(map_grid_cols,map_grid_rows,&mw,&mh))
+         {
+            scale_relative = 0;
+            size_absolute_x = mw;
+            size_absolute_y = mh;
+            HLH_gui_slider_set(gui.slider_width,size_absolute_x-1,4095,1,1);
+            HLH_gui_slider_set(gui.slider_height,size_absolute_y-1,4095,1,1);
+            HLH_gui_radiobutton_set(gui.sample_scale_mode[0],1,1);
+            gui_process(0);
+         }
       }
       else if(s->e.usr==SLIDER_TARGET_COLORS)
       {
@@ -1712,12 +1844,12 @@ static int64_t entry_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *
       else if(entry->e.usr==ENTRY_WIDTH)
       {
          int value = (int)strtol(entry->entry,NULL,10);
-         HLH_gui_slider_set(gui.slider_width,value-1,511,1,1);
+         HLH_gui_slider_set(gui.slider_width,value-1,4095,1,1);
       }
       else if(entry->e.usr==ENTRY_HEIGHT)
       {
          int value = (int)strtol(entry->entry,NULL,10);
-         HLH_gui_slider_set(gui.slider_height,value-1,511,1,1);
+         HLH_gui_slider_set(gui.slider_height,value-1,4095,1,1);
       }
       else if(entry->e.usr==ENTRY_SCALE_X)
       {
@@ -1758,6 +1890,34 @@ static int64_t entry_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *
       {
          float value = strtof(entry->entry,NULL);
          HLH_gui_slider_set(gui.slider_edge_protection,(int)(value*500.f),500,1,1);
+      }
+      else if(entry->e.usr==ENTRY_CLEANUP_MIN)
+      {
+         int value = (int)strtol(entry->entry,NULL,10);
+         if(value<1) value = 1;
+         if(value>64) value = 64;
+         HLH_gui_slider_set(gui.slider_cleanup_min,value-1,63,1,1);
+      }
+      else if(entry->e.usr==ENTRY_CLEANUP_STRENGTH)
+      {
+         float value = strtof(entry->entry,NULL);
+         if(value<0.f) value = 0.f;
+         if(value>1.f) value = 1.f;
+         HLH_gui_slider_set(gui.slider_cleanup_strength,(int)(value*100.f),100,1,1);
+      }
+      else if(entry->e.usr==ENTRY_MAP_COLS)
+      {
+         int value = (int)strtol(entry->entry,NULL,10);
+         if(value<1) value = 1;
+         if(value>32) value = 32;
+         HLH_gui_slider_set(gui.slider_map_cols,value-1,31,1,1);
+      }
+      else if(entry->e.usr==ENTRY_MAP_ROWS)
+      {
+         int value = (int)strtol(entry->entry,NULL,10);
+         if(value<1) value = 1;
+         if(value>32) value = 32;
+         HLH_gui_slider_set(gui.slider_map_rows,value-1,31,1,1);
       }
       else if(entry->e.usr==ENTRY_TARGET_COLORS)
       {
@@ -1868,9 +2028,9 @@ static int64_t button_add_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, v
       else if(button->e.usr==BUTTON_Y_OFF)
          HLH_gui_slider_set(gui.slider_y_off,(int)((y_offset+0.1f)*500.f),500,1,1);
       else if(button->e.usr==BUTTON_WIDTH)
-         HLH_gui_slider_set(gui.slider_width,size_absolute_x+8-1,511,1,1);
+         HLH_gui_slider_set(gui.slider_width,size_absolute_x+8-1,4095,1,1);
       else if(button->e.usr==BUTTON_HEIGHT)
-         HLH_gui_slider_set(gui.slider_height,size_absolute_y+8-1,511,1,1);
+         HLH_gui_slider_set(gui.slider_height,size_absolute_y+8-1,4095,1,1);
       else if(button->e.usr==BUTTON_SCALE_X)
          HLH_gui_slider_set(gui.slider_scale_x,size_relative_x+1-1,31,1,1);
       else if(button->e.usr==BUTTON_SCALE_Y)
@@ -1913,6 +2073,14 @@ static int64_t button_add_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, v
          HLH_gui_slider_set(gui.slider_hue,(int)((hue+10.f)+180.f),360,1,1);
       else if(button->e.usr==BUTTON_GAMMA)
          HLH_gui_slider_set(gui.slider_gamma,(int)((gamma+0.1f)*100.f),500,1,1);
+      else if(button->e.usr==BUTTON_CLEANUP_MIN)
+         HLH_gui_slider_set(gui.slider_cleanup_min,cleanup_min_region+4-1,63,1,1);
+      else if(button->e.usr==BUTTON_CLEANUP_STRENGTH)
+         HLH_gui_slider_set(gui.slider_cleanup_strength,(int)((cleanup_strength+0.1f)*100.f),100,1,1);
+      else if(button->e.usr==BUTTON_MAP_COLS)
+         HLH_gui_slider_set(gui.slider_map_cols,map_grid_cols+1-1,31,1,1);
+      else if(button->e.usr==BUTTON_MAP_ROWS)
+         HLH_gui_slider_set(gui.slider_map_rows,map_grid_rows+1-1,31,1,1);
    }
 
    return 0;
@@ -1930,9 +2098,9 @@ static int64_t button_sub_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, v
       else if(button->e.usr==BUTTON_Y_OFF)
          HLH_gui_slider_set(gui.slider_y_off,(int)((y_offset-0.1f)*500.f),500,1,1);
       else if(button->e.usr==BUTTON_WIDTH)
-         HLH_gui_slider_set(gui.slider_width,size_absolute_x-8-1,511,1,1);
+         HLH_gui_slider_set(gui.slider_width,size_absolute_x-8-1,4095,1,1);
       else if(button->e.usr==BUTTON_HEIGHT)
-         HLH_gui_slider_set(gui.slider_height,size_absolute_y-8-1,511,1,1);
+         HLH_gui_slider_set(gui.slider_height,size_absolute_y-8-1,4095,1,1);
       else if(button->e.usr==BUTTON_SCALE_X)
          HLH_gui_slider_set(gui.slider_scale_x,size_relative_x-1-1,31,1,1);
       else if(button->e.usr==BUTTON_SCALE_Y)
@@ -1975,6 +2143,14 @@ static int64_t button_sub_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, v
          HLH_gui_slider_set(gui.slider_hue,(int)((hue-10.f)+180.f),360,1,1);
       else if(button->e.usr==BUTTON_GAMMA)
          HLH_gui_slider_set(gui.slider_gamma,(int)((gamma-0.1f)*100.f),500,1,1);
+      else if(button->e.usr==BUTTON_CLEANUP_MIN)
+         HLH_gui_slider_set(gui.slider_cleanup_min,cleanup_min_region-4-1,63,1,1);
+      else if(button->e.usr==BUTTON_CLEANUP_STRENGTH)
+         HLH_gui_slider_set(gui.slider_cleanup_strength,(int)((cleanup_strength-0.1f)*100.f),100,1,1);
+      else if(button->e.usr==BUTTON_MAP_COLS)
+         HLH_gui_slider_set(gui.slider_map_cols,map_grid_cols-1-1,31,1,1);
+      else if(button->e.usr==BUTTON_MAP_ROWS)
+         HLH_gui_slider_set(gui.slider_map_rows,map_grid_rows-1-1,31,1,1);
    }
 
    return 0;
@@ -1987,6 +2163,16 @@ static int64_t checkbutton_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, 
       if(e->usr==CHECKBUTTON_KMEANSPP)
       {
          kmeanspp = di;
+      }
+      else if(e->usr==CHECKBUTTON_CLEANUP)
+      {
+         cleanup_enabled = di;
+         gui_process(3);
+      }
+      else if(e->usr==CHECKBUTTON_CLEANUP_PROTECT)
+      {
+         cleanup_protect_details = di;
+         gui_process(3);
       }
    }
 
@@ -2164,6 +2350,7 @@ static int64_t radiobutton_dither_msg(HLH_gui_element *e, HLH_gui_msg msg, int64
          case SLK_DITHER_NONE:
          case SLK_DITHER_FLOYD:
          case SLK_DITHER_FLOYD2:
+         case SLK_DITHER_ATKINSON:
          case SLK_DITHER_STUCKI:
          case SLK_DITHER_BURKES:
          case SLK_DITHER_SIERRA:
@@ -2203,6 +2390,24 @@ static int64_t radiobutton_distance_msg(HLH_gui_element *e, HLH_gui_msg msg, int
       }
    }
 
+   return 0;
+}
+
+static int64_t radiobutton_palette_builtin_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp)
+{
+   HLH_gui_radiobutton *r = (HLH_gui_radiobutton *)e;
+   if(msg==HLH_GUI_MSG_CLICK&&di)
+   {
+      int count = slk_palette_builtin_fill((int)r->e.usr,dither_config.palette,256);
+      if(count<=0)
+         return 0;
+
+      dither_config.palette_colors = count;
+      color_selected = 0;
+      gui_refresh_settings_widgets();
+      gui_process(3);
+      HLH_gui_element_redraw(&gui_groups_left[2]->e);
+   }
    return 0;
 }
 
@@ -2291,6 +2496,19 @@ static int64_t button_palette_gen_msg(HLH_gui_element *e, HLH_gui_msg msg, int64
    return 0;
 }
 
+static void gui_cleanup_output(SLK_img8and32 *out, const Image64 *source)
+{
+   if(out==NULL||out->img8==NULL||out->img32==NULL||!cleanup_enabled)
+      return;
+   SLK_cleanup_config cleanup;
+   cleanup.enabled = cleanup_enabled;
+   cleanup.min_region = cleanup_min_region;
+   cleanup.strength = cleanup_strength;
+   cleanup.protect_details = cleanup_protect_details;
+   slk_cleanup_apply(out->img8,out->img32,dither_config.palette,
+                     dither_config.palette_colors,source,&cleanup);
+}
+
 static void gui_process(int from)
 {
    if(gui_input==NULL||block_process)
@@ -2326,6 +2544,7 @@ static void gui_process(int from)
          width = size_absolute_x;
          height = size_absolute_y;
       }
+      slk_image_dimensions_clamp(&width,&height);
       cache_sample = image64_sample(img,width,height,sample_mode,x_offset,y_offset);
       free(img);
    }
@@ -2362,6 +2581,11 @@ static void gui_process(int from)
    gui_output = output.img8;
    gui_output32 = output.img32;
    //gui_output = image64_dither(dither_input,&dither_config);
+   if(gui_output!=NULL&&gui_output32!=NULL)
+   {
+      SLK_img8and32 cleanup_output = {gui_output,gui_output32};
+      gui_cleanup_output(&cleanup_output,cache_tint);
+   }
    free(dither_input);
 
    if(gui_output!=NULL&&gui_output32!=NULL)
@@ -2393,6 +2617,13 @@ void gui_load_preset(FILE *f)
       size_relative_y = (int)HLH_json_get_object_integer(&root->root,HLH_string_lit("size_relative_y"),2);
       size_absolute_x = (int)HLH_json_get_object_integer(&root->root,HLH_string_lit("size_absolute_x"),64);
       size_absolute_y = (int)HLH_json_get_object_integer(&root->root,HLH_string_lit("size_absolute_y"),64);
+      slk_image_dimensions_clamp(&size_absolute_x,&size_absolute_y);
+      map_grid_cols = size_absolute_x/128;
+      map_grid_rows = size_absolute_y/128;
+      if(map_grid_cols<1) map_grid_cols = 1;
+      if(map_grid_rows<1) map_grid_rows = 1;
+      if(map_grid_cols>32) map_grid_cols = 32;
+      if(map_grid_rows>32) map_grid_rows = 32;
       sharp_amount = (float)HLH_json_get_object_real(&root->root,HLH_string_lit("sharp_amount"),0.f);
       brightness = (float)HLH_json_get_object_real(&root->root,HLH_string_lit("brightness"),0.f);
       contrast = (float)HLH_json_get_object_real(&root->root,HLH_string_lit("contrast"),1.f);
@@ -2413,6 +2644,25 @@ void gui_load_preset(FILE *f)
       HLH_json5 *array = HLH_json_get_object_array(&root->root,HLH_string_lit("dither_palette"),&fallback);
       for(int i = 0;i<256;i++)
          dither_config.palette[i] = (uint32_t)HLH_json_get_array_integer(array,i,0);
+
+      cleanup_enabled = HLH_json_get_object_boolean(&root->root,HLH_string_lit("cleanup_enabled"),0);
+      cleanup_min_region = (int)HLH_json_get_object_integer(&root->root,HLH_string_lit("cleanup_min_region"),4);
+      cleanup_strength = (float)HLH_json_get_object_real(&root->root,HLH_string_lit("cleanup_strength"),0.35f);
+      cleanup_protect_details = (int)HLH_json_get_object_boolean(&root->root,HLH_string_lit("cleanup_protect_details"),1);
+      if(cleanup_min_region<1) cleanup_min_region = 1;
+      if(cleanup_min_region>64) cleanup_min_region = 64;
+      if(cleanup_strength<0.f) cleanup_strength = 0.f;
+      if(cleanup_strength>1.f) cleanup_strength = 1.f;
+      if(sample_mode<0||sample_mode>SLK_SAMPLE_AREA)
+         sample_mode = 0;
+      if(dither_config.dither_mode<SLK_DITHER_NONE||dither_config.dither_mode>SLK_DITHER_ATKINSON)
+         dither_config.dither_mode = SLK_DITHER_NONE;
+      if(dither_config.color_dist<0||dither_config.color_dist>SLK_OKLAB)
+         dither_config.color_dist = SLK_RGB_REDMEAN;
+      if(dither_config.palette_colors<1)
+         dither_config.palette_colors = 1;
+      if(dither_config.palette_colors>256)
+         dither_config.palette_colors = 256;
 
       HLH_json_free(root);
 
@@ -2452,6 +2702,10 @@ void gui_load_preset(FILE *f)
 
       //Dawnbringer-32 palette
       dither_config.palette_colors = 32;
+      cleanup_enabled = 0;
+      cleanup_min_region = 4;
+      cleanup_strength = 0.35f;
+      cleanup_protect_details = 1;
       dither_config.palette[0] = 0xff000000;
       dither_config.palette[1] = 0xff342022;
       dither_config.palette[2] = 0xff3c2845;
@@ -2497,8 +2751,10 @@ static void gui_refresh_settings_widgets(void)
    HLH_gui_slider_set(gui.slider_blur,(int)(blur_amount*16.f),512,1,1);
    HLH_gui_slider_set(gui.slider_x_off,(int)(x_offset*500.f),500,1,1);
    HLH_gui_slider_set(gui.slider_y_off,(int)(y_offset*500.f),500,1,1);
-   HLH_gui_slider_set(gui.slider_width,size_absolute_x-1,511,1,1);
-   HLH_gui_slider_set(gui.slider_height,size_absolute_y-1,511,1,1);
+   HLH_gui_slider_set(gui.slider_width,size_absolute_x-1,4095,1,1);
+   HLH_gui_slider_set(gui.slider_height,size_absolute_y-1,4095,1,1);
+   HLH_gui_slider_set(gui.slider_map_cols,map_grid_cols-1,31,1,1);
+   HLH_gui_slider_set(gui.slider_map_rows,map_grid_rows-1,31,1,1);
    HLH_gui_slider_set(gui.slider_scale_x,size_relative_x-1,31,1,1);
    HLH_gui_slider_set(gui.slider_scale_y,size_relative_y-1,31,1,1);
    HLH_gui_slider_set(gui.slider_sharp,(int)(sharp_amount*500.f),500,1,1);
@@ -2510,6 +2766,8 @@ static void gui_refresh_settings_widgets(void)
    HLH_gui_slider_set(gui.slider_alpha_threshold,dither_config.alpha_threshold,255,1,1);
    HLH_gui_slider_set(gui.slider_dither_amount,(int)(dither_config.dither_amount*500.f),500,1,1);
    HLH_gui_slider_set(gui.slider_target_colors,dither_config.target_colors-1,255,1,1);
+   HLH_gui_slider_set(gui.slider_cleanup_min,cleanup_min_region-1,63,1,1);
+   HLH_gui_slider_set(gui.slider_cleanup_strength,(int)(cleanup_strength*100.f),100,1,1);
    HLH_gui_slider_set(gui.slider_color_count,dither_config.palette_colors-1,255,1,1);
    HLH_gui_slider_set(gui.slider_tint_red,tint_red,255,1,1);
    HLH_gui_slider_set(gui.slider_tint_green,tint_green,255,1,1);
@@ -2523,6 +2781,22 @@ static void gui_refresh_settings_widgets(void)
 
    //HLH_gui_checkbutton_set(gui.dither_median,dither_config.use_median,1,1);
    HLH_gui_checkbutton_set(gui.palette_kmeanspp,kmeanspp,1,1);
+   HLH_gui_checkbutton_set(gui.cleanup_check,cleanup_enabled,1,1);
+   HLH_gui_checkbutton_set(gui.cleanup_protect_check,cleanup_protect_details,1,1);
+
+   char buffer[64];
+   snprintf(buffer,sizeof(buffer),"%d",map_grid_cols);
+   HLH_gui_entry_set(gui.entry_map_cols,buffer);
+   snprintf(buffer,sizeof(buffer),"%d",map_grid_rows);
+   HLH_gui_entry_set(gui.entry_map_rows,buffer);
+   snprintf(buffer,sizeof(buffer),"%d",cleanup_min_region);
+   HLH_gui_entry_set(gui.entry_cleanup_min,buffer);
+   snprintf(buffer,sizeof(buffer),"%d",size_absolute_x);
+   HLH_gui_entry_set(gui.entry_width,buffer);
+   snprintf(buffer,sizeof(buffer),"%d",size_absolute_y);
+   HLH_gui_entry_set(gui.entry_height,buffer);
+   snprintf(buffer,sizeof(buffer),"%.2f",cleanup_strength);
+   HLH_gui_entry_set(gui.entry_cleanup_strength,buffer);
 }
 
 static int64_t main_window_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp)
@@ -2660,7 +2934,10 @@ static int64_t main_window_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, 
                image64_gamma(sampled,gamma);
                image64_tint(sampled,tint_red,tint_green,tint_blue);
 
+               Image64 *cleanup_src = (cleanup_enabled&&cleanup_protect_details)?image64_dup(sampled):NULL;
                SLK_img8and32 foutput = image64_dither(sampled,&dither_config);
+               gui_cleanup_output(&foutput,cleanup_src);
+               free(cleanup_src);
                free(sampled);
 
                gif_frames[fidx] = malloc(frame_bytes);
@@ -2725,6 +3002,10 @@ static int64_t main_window_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, 
          HLH_json_object_add_real(&root->root,HLH_string_lit("dither_diffusion_strength"),dither_config.diffusion_strength);
          HLH_json_object_add_real(&root->root,HLH_string_lit("dither_flat_protection"),dither_config.flat_protection);
          HLH_json_object_add_real(&root->root,HLH_string_lit("dither_edge_protection"),dither_config.edge_protection);
+         HLH_json_object_add_boolean(&root->root,HLH_string_lit("cleanup_enabled"),cleanup_enabled);
+         HLH_json_object_add_integer(&root->root,HLH_string_lit("cleanup_min_region"),cleanup_min_region);
+         HLH_json_object_add_real(&root->root,HLH_string_lit("cleanup_strength"),cleanup_strength);
+         HLH_json_object_add_boolean(&root->root,HLH_string_lit("cleanup_protect_details"),cleanup_protect_details);
          HLH_json_object_add_integer(&root->root,HLH_string_lit("dither_target_colors"),dither_config.target_colors);
          HLH_json_object_add_integer(&root->root,HLH_string_lit("dither_dither_mode"),dither_config.dither_mode);
          HLH_json_object_add_integer(&root->root,HLH_string_lit("dither_color_dist"),dither_config.color_dist);
@@ -2851,7 +3132,10 @@ static int gui_script_process(const char *path_in, const char *path_out)
    image64_gamma(sampled,gamma);
    image64_tint(sampled,tint_red,tint_green,tint_blue);
 
+   Image64 *cleanup_src = (cleanup_enabled&&cleanup_protect_details)?image64_dup(sampled):NULL;
    SLK_img8and32 output = image64_dither(sampled,&dither_config);
+   gui_cleanup_output(&output,cleanup_src);
+   free(cleanup_src);
    free(sampled);
 
    int ok = 1;
@@ -2877,7 +3161,10 @@ static int gui_script_process(const char *path_in, const char *path_out)
          image64_gamma(fsampled,gamma);
          image64_tint(fsampled,tint_red,tint_green,tint_blue);
 
+         Image64 *cleanup_src = (cleanup_enabled&&cleanup_protect_details)?image64_dup(fsampled):NULL;
          SLK_img8and32 foutput = image64_dither(fsampled,&dither_config);
+         gui_cleanup_output(&foutput,cleanup_src);
+         free(cleanup_src);
          free(fsampled);
 
          gif_out_frames[fidx] = malloc(frame_bytes);
@@ -3042,6 +3329,10 @@ static Lua_field lua_fields[] =
    {"diffusion_strength",&dither_config.diffusion_strength,LUA_FIELD_FLOAT},
    {"flat_protection",&dither_config.flat_protection,LUA_FIELD_FLOAT},
    {"edge_protection",&dither_config.edge_protection,LUA_FIELD_FLOAT},
+   {"cleanup_enabled",&cleanup_enabled,LUA_FIELD_BOOL},
+   {"cleanup_min_region",&cleanup_min_region,LUA_FIELD_INT},
+   {"cleanup_strength",&cleanup_strength,LUA_FIELD_FLOAT},
+   {"cleanup_protect_details",&cleanup_protect_details,LUA_FIELD_BOOL},
    {"target_colors",&dither_config.target_colors,LUA_FIELD_INT},
    {"dither_mode",&dither_config.dither_mode,LUA_FIELD_INT},
    {"color_dist",&dither_config.color_dist,LUA_FIELD_INT},
@@ -3567,7 +3858,10 @@ static int64_t button_batch_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di,
                image64_hscb(sample64,hue,saturation,contrast,brightness);
                image64_gamma(sample64,gamma);
                image64_tint(sample64,tint_red,tint_green,tint_blue);
+               Image64 *cleanup_src = (cleanup_enabled&&cleanup_protect_details)?image64_dup(sample64):NULL;
                SLK_img8and32 output = image64_dither(sample64,&dither_config);
+               gui_cleanup_output(&output,cleanup_src);
+               free(cleanup_src);
                free(sample64);
 
                HLH_string stem = HLH_path_stem(HLH_string_from_cstring(file.name));

@@ -42,6 +42,7 @@ static Image64 *slk_sample_cluster(const Image64 *img, int width, int height, fl
 static float slk_blend_linear(float sx, float sy, float c0, float c1, float c2, float c3);
 static float slk_blend_bicubic(float c0, float c1, float c2, float c3, float t);
 static float slk_lanczos(float v);
+static Image64 *slk_sample_area(const Image64 *img, int width, int height, float x_off, float y_off);
 //-------------------------------------
 
 //Function implementations
@@ -53,6 +54,8 @@ Image64 *image64_sample(const Image64 *img, int width, int height, int sample_mo
    //TODO(Captain4LK): integer only math?
    width = HLH_max(1,width);
    height = HLH_max(1,height);
+   if(width>4096||height>4096)
+      return NULL;
 
    switch(sample_mode)
    {
@@ -61,9 +64,107 @@ Image64 *image64_sample(const Image64 *img, int width, int height, int sample_mo
    case 2: return slk_sample_bicubic(img,width,height,x_off,y_off);
    case 3: return slk_sample_lanczos(img,width,height,x_off,y_off);
    case 4: return slk_sample_cluster(img,width,height,x_off,y_off);
+   case 5: return slk_sample_area(img,width,height,x_off,y_off);
    }
 
    return NULL;
+}
+
+static Image64 *slk_sample_area(const Image64 *img, int width, int height, float x_off, float y_off)
+{
+   Image64 *out = malloc(sizeof(*out)+sizeof(*out->data)*(size_t)width*(size_t)height);
+   if(out==NULL)
+      return NULL;
+   out->width = width;
+   out->height = height;
+
+   double sx = (double)img->width/(double)width;
+   double sy = (double)img->height/(double)height;
+
+#pragma omp parallel for
+   for(int y = 0;y<height;y++)
+   {
+      double y0 = ((double)y+(double)y_off)*sy;
+      double y1 = ((double)y+1.0+(double)y_off)*sy;
+      if(y1<0.0||y0>(double)img->height)
+      {
+         for(int x = 0;x<width;x++)
+            out->data[(size_t)y*(size_t)width+(size_t)x] = 0;
+         continue;
+      }
+
+      int iy0 = (int)floor(y0);
+      int iy1 = (int)ceil(y1);
+      if(iy0<0) iy0 = 0;
+      if(iy1>img->height) iy1 = img->height;
+
+      for(int x = 0;x<width;x++)
+      {
+         double x0 = ((double)x+(double)x_off)*sx;
+         double x1 = ((double)x+1.0+(double)x_off)*sx;
+         if(x1<0.0||x0>(double)img->width)
+         {
+            out->data[(size_t)y*(size_t)width+(size_t)x] = 0;
+            continue;
+         }
+
+         int ix0 = (int)floor(x0);
+         int ix1 = (int)ceil(x1);
+         if(ix0<0) ix0 = 0;
+         if(ix1>img->width) ix1 = img->width;
+
+         double sum_r = 0.0;
+         double sum_g = 0.0;
+         double sum_b = 0.0;
+         double sum_a = 0.0;
+         double sum_area = 0.0;
+
+         for(int iy = iy0;iy<iy1;iy++)
+         {
+            double oy0 = y0>(double)iy?y0:(double)iy;
+            double oy1 = y1<(double)(iy+1)?y1:(double)(iy+1);
+            double wy = oy1-oy0;
+            if(wy<=0.0)
+               continue;
+
+            for(int ix = ix0;ix<ix1;ix++)
+            {
+               double ox0 = x0>(double)ix?x0:(double)ix;
+               double ox1 = x1<(double)(ix+1)?x1:(double)(ix+1);
+               double wx = ox1-ox0;
+               if(wx<=0.0)
+                  continue;
+
+               double area = wx*wy;
+               uint32_t c = color64_to_32(img->data[(size_t)iy*(size_t)img->width+(size_t)ix]);
+               double a = (double)color32_a(c)/255.0;
+               sum_area += area;
+               sum_a += a*area;
+               sum_r += (double)color32_r(c)*a*area;
+               sum_g += (double)color32_g(c)*a*area;
+               sum_b += (double)color32_b(c)*a*area;
+            }
+         }
+
+         if(sum_area<=0.0||sum_a<=0.0)
+         {
+            out->data[(size_t)y*(size_t)width+(size_t)x] = 0;
+            continue;
+         }
+
+         uint32_t r = (uint32_t)(sum_r/sum_a+0.5);
+         uint32_t g = (uint32_t)(sum_g/sum_a+0.5);
+         uint32_t b = (uint32_t)(sum_b/sum_a+0.5);
+         uint32_t a = (uint32_t)((sum_a/sum_area)*255.0+0.5);
+         if(r>255) r = 255;
+         if(g>255) g = 255;
+         if(b>255) b = 255;
+         if(a>255) a = 255;
+         out->data[(size_t)y*(size_t)width+(size_t)x] = color32_to_64(color32((uint8_t)r,(uint8_t)g,(uint8_t)b,(uint8_t)a));
+      }
+   }
+
+   return out;
 }
 
 static Image64 *slk_sample_nearest(const Image64 *img, int width, int height, float x_off, float y_off)

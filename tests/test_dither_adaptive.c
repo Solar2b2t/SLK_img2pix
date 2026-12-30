@@ -135,7 +135,7 @@ static void test_strength_zero_equals_nearest(void)
    Image64 *img = make_image(&flat);
    SLK_dither modes[] = {
       SLK_DITHER_FLOYD,SLK_DITHER_FLOYD2,SLK_DITHER_STUCKI,SLK_DITHER_BURKES,
-      SLK_DITHER_SIERRA,SLK_DITHER_SIERRA_TWOROW,SLK_DITHER_SIERRA_LITE
+      SLK_DITHER_SIERRA,SLK_DITHER_SIERRA_TWOROW,SLK_DITHER_SIERRA_LITE,SLK_DITHER_ATKINSON
    };
    for(size_t i = 0;i<sizeof(modes)/sizeof(modes[0]);i++)
    {

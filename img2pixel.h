@@ -24,6 +24,7 @@ typedef enum
    SLK_LAB_CIE76,
    SLK_LAB_CIE94,
    SLK_LAB_CIEDE2000,
+   SLK_OKLAB,
 }SLK_color_distance;
 
 typedef enum
@@ -45,6 +46,7 @@ typedef enum
    SLK_DITHER_SIERRA_TWOROW,
    SLK_DITHER_SIERRA_LITE,
    SLK_DITHER_PICOCAD,
+   SLK_DITHER_ATKINSON,
 }SLK_dither;
 
 typedef struct
@@ -71,6 +73,16 @@ typedef struct
    Image8 *img8;
    Image32 *img32;
 }SLK_img8and32;
+
+typedef struct
+{
+   int enabled;
+   int min_region;
+   float strength;
+   int protect_details;
+}SLK_cleanup_config;
+
+#define SLK_SAMPLE_AREA 5
 
 //Normalizes new adaptive fields and leaves legacy fields untouched.
 void slk_dither_config_normalize(SLK_dither_config *config);

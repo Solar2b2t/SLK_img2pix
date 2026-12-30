@@ -72,27 +72,32 @@ void image32_kmeans(Image32 *img, uint32_t *palette, int colors, uint64_t seed, 
       for(int j = 0;j<colors;j++)
          HLH_array_length_set(clusters[j],0);
 
+      float center_lab[256][3];
+      int center_n = (int)HLH_array_length(centers);
+      for(int c = 0;c<center_n;c++)
+      {
+         colorf lab = oklab_from_lsrgb(lsrgb_from_color32(centers[c]));
+         center_lab[c][0] = lab.c[0];
+         center_lab[c][1] = lab.c[1];
+         center_lab[c][2] = lab.c[2];
+      }
+
 #pragma omp parallel for
       for(int j = 0;j<img->width*img->height;j++)
       {
          uint32_t cur = img->data[j];
-         int32_t cr = color32_r(cur);
-         int32_t cg = color32_g(cur);
-         int32_t cb = color32_b(cur);
-         int32_t ca = color32_a(cur);
+         if(color32_a(cur)==0)
+            continue;
 
-         uint64_t dist_min = UINT64_MAX;
+         colorf plab = oklab_from_lsrgb(lsrgb_from_color32(cur));
+         float dist_min = 1e30f;
          int min_i = 0;
-         for(int c = 0;c<(int)HLH_array_length(centers);c++)
+         for(int c = 0;c<center_n;c++)
          {
-            int32_t r = color32_r(centers[c]);
-            int32_t g = color32_g(centers[c]);
-            int32_t b = color32_b(centers[c]);
-            int32_t a = color32_a(centers[c]);
-
-            uint64_t dist = (cr-r)*(cr-r);
-            dist+=(cg-g)*(cg-g);
-            dist+=(cb-b)*(cb-b);
+            float dl = plab.c[0]-center_lab[c][0];
+            float da = plab.c[1]-center_lab[c][1];
+            float db = plab.c[2]-center_lab[c][2];
+            float dist = dl*dl+da*da+db*db;
 
             if(dist<dist_min)
             {
@@ -116,28 +121,30 @@ void image32_kmeans(Image32 *img, uint32_t *palette, int colors, uint64_t seed, 
 #pragma omp parallel for
       for(int j = 0;j<colors;j++)
       {
-         uint64_t sum_r = 0;
-         uint64_t sum_g = 0;
-         uint64_t sum_b = 0;
+         float sum_l = 0.0f;
+         float sum_a = 0.0f;
+         float sum_b = 0.0f;
+         float sum_w = 0.0f;
          for(int c = 0;c<(int)HLH_array_length(clusters[j]);c++)
          {
-            sum_r+=color32_r(clusters[j][c]);
-            sum_g+=color32_g(clusters[j][c]);
-            sum_b+=color32_b(clusters[j][c]);
+            uint32_t px = clusters[j][c];
+            float w = (float)color32_a(px)/255.0f;
+            if(w<=0.0f)
+               continue;
+            colorf lab = oklab_from_lsrgb(lsrgb_from_color32(px));
+            sum_l += lab.c[0]*w;
+            sum_a += lab.c[1]*w;
+            sum_b += lab.c[2]*w;
+            sum_w += w;
          }
 
-         if(HLH_array_length(clusters[j])>0)
+         if(sum_w>0.0f)
          {
-            uint32_t r = (uint32_t)(sum_r/HLH_array_length(clusters[j]));
-            uint32_t g = (uint32_t)(sum_g/HLH_array_length(clusters[j]));
-            uint32_t b = (uint32_t)(sum_b/HLH_array_length(clusters[j]));
-            uint32_t a = 255;
-            centers[j] = (r)|(g<<8)|(b<<16)|(a<<24);
-            palette[j] = centers[j];
+            colorf lab = {{sum_l/sum_w,sum_a/sum_w,sum_b/sum_w,1.0f}};
+            uint32_t color = color32_from_lsrgb(lsrgb_from_oklab(lab))|0xff000000u;
+            centers[j] = color;
+            palette[j] = color;
          }
-         //Choose random data point in that case
-         //Not the best solution but better than not filling these colors
-         //This path doesn't really seem to get hit though
          else
          {
             centers[j] = img->data[rand()%(img->width*img->height)];
@@ -175,24 +182,31 @@ uint32_t image32_kmeans_largest(Image32 *img, uint32_t *palette, int colors, uin
       for(int j = 0;j<colors;j++)
          HLH_array_length_set(clusters[j],0);
 
+      float center_lab[256][3];
+      int center_n = (int)HLH_array_length(centers);
+      for(int c = 0;c<center_n;c++)
+      {
+         colorf lab = oklab_from_lsrgb(lsrgb_from_color32(centers[c]));
+         center_lab[c][0] = lab.c[0];
+         center_lab[c][1] = lab.c[1];
+         center_lab[c][2] = lab.c[2];
+      }
+
       for(int j = 0;j<img->width*img->height;j++)
       {
          uint32_t cur = img->data[j];
-         int32_t cr = color32_r(cur);
-         int32_t cg = color32_g(cur);
-         int32_t cb = color32_b(cur);
+         if(color32_a(cur)==0)
+            continue;
 
-         uint64_t dist_min = UINT64_MAX;
+         colorf plab = oklab_from_lsrgb(lsrgb_from_color32(cur));
+         float dist_min = 1e30f;
          int min_i = 0;
-         for(int c = 0;c<(int)HLH_array_length(centers);c++)
+         for(int c = 0;c<center_n;c++)
          {
-            int32_t r = color32_r(centers[c]);
-            int32_t g = color32_g(centers[c]);
-            int32_t b = color32_b(centers[c]);
-
-            uint64_t dist = (cr-r)*(cr-r);
-            dist+=(cg-g)*(cg-g);
-            dist+=(cb-b)*(cb-b);
+            float dl = plab.c[0]-center_lab[c][0];
+            float da = plab.c[1]-center_lab[c][1];
+            float db = plab.c[2]-center_lab[c][2];
+            float dist = dl*dl+da*da+db*db;
 
             if(dist<dist_min)
             {
@@ -207,27 +221,28 @@ uint32_t image32_kmeans_largest(Image32 *img, uint32_t *palette, int colors, uin
       //Recalculate centers
       for(int j = 0;j<colors;j++)
       {
-         uint64_t sum_r = 0;
-         uint64_t sum_g = 0;
-         uint64_t sum_b = 0;
+         float sum_l = 0.0f;
+         float sum_a = 0.0f;
+         float sum_b = 0.0f;
+         float sum_w = 0.0f;
          for(int c = 0;c<(int)HLH_array_length(clusters[j]);c++)
          {
-            sum_r+=color32_r(clusters[j][c]);
-            sum_g+=color32_g(clusters[j][c]);
-            sum_b+=color32_b(clusters[j][c]);
+            uint32_t px = clusters[j][c];
+            float w = (float)color32_a(px)/255.0f;
+            if(w<=0.0f)
+               continue;
+            colorf lab = oklab_from_lsrgb(lsrgb_from_color32(px));
+            sum_l += lab.c[0]*w;
+            sum_a += lab.c[1]*w;
+            sum_b += lab.c[2]*w;
+            sum_w += w;
          }
 
-         if(HLH_array_length(clusters[j])>0)
+         if(sum_w>0.0f)
          {
-            uint32_t r = (uint32_t)(sum_r/HLH_array_length(clusters[j]));
-            uint32_t g = (uint32_t)(sum_g/HLH_array_length(clusters[j]));
-            uint32_t b = (uint32_t)(sum_b/HLH_array_length(clusters[j]));
-            uint32_t a = 255;
-            centers[j] = (r)|(g<<8)|(b<<16)|(a<<24);
+            colorf lab = {{sum_l/sum_w,sum_a/sum_w,sum_b/sum_w,1.0f}};
+            centers[j] = color32_from_lsrgb(lsrgb_from_oklab(lab))|0xff000000u;
          }
-         //Choose random data point in that case
-         //Not the best solution but better than not filling these colors
-         //This path doesn't really seem to get hit though
          else
          {
             centers[j] = img->data[rand()%(img->width*img->height)];

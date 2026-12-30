@@ -49,15 +49,16 @@ static void test_pan_clamps(void)
    assert(fabs(slk_camera_world_to_view_y(vp,&cam,1000.0)-600.0)<0.001);
 }
 
-static void test_smaller_image_centered(void)
+static void test_smaller_image_pannable(void)
 {
    SlkViewport vp = {0,0,800,600};
    SlkCamera cam;
    slk_camera_fit(&cam,vp,100,100);
    assert(fabs(cam.zoom-6.0)<1e-9);
    slk_camera_pan_screen(&cam,vp,100,100,1000.0,1000.0);
-   assert(fabs(cam.cx-50.0)<1e-9);
+   assert(cam.cx<50.0);
    assert(fabs(cam.cy-50.0)<1e-9);
+   assert(slk_camera_world_to_view_x(vp,&cam,0.0)>=-0.001);
 }
 
 static void test_record_roundtrip(void)
@@ -86,7 +87,7 @@ int main(void)
    test_fit_and_roundtrip();
    test_zoom_anchor();
    test_pan_clamps();
-   test_smaller_image_centered();
+   test_smaller_image_pannable();
    test_record_roundtrip();
    puts("camera tests passed");
    return 0;

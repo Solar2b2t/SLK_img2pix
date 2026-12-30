@@ -6,12 +6,16 @@ LDFLAGS =
 LDLIBS  = 
 all: img2pix img2pix_cmd
 slk_mapart.o: slk_mapart.c slk_mapart.h slk_camera.h
+cleanup.o: cleanup.c cleanup.h img2pixel.h ../shared/image.h \
+ ../shared/color.h
 palette.o: palette.c ../HLH/HLH_base.h ../HLH_gui/HLH_gui.h \
  ../HLH_gui/HLH_gui_theme.h ../HLH_gui/HLH.h ../shared/color.h \
  img2pixel.h ../shared/image.h
+slk_limits.o: slk_limits.c slk_limits.h
 gamma.o: gamma.c ../HLH_gui/HLH.h ../shared/color.h img2pixel.h \
  ../shared/image.h
 slk_camera.o: slk_camera.c slk_camera.h
+palette_builtin.o: palette_builtin.c palette_builtin.h
 tint.o: tint.c ../HLH_gui/HLH.h ../shared/color.h img2pixel.h \
  ../shared/image.h
 gui.o: gui.c ../external/cute_files.h ../HLH/HLH_base.h ../HLH/HLH_path.h \
@@ -20,7 +24,7 @@ gui.o: gui.c ../external/cute_files.h ../HLH/HLH_base.h ../HLH/HLH_path.h \
  ../external/lua/lauxlib.h ../external/lua/lua.h ../external/lua/lualib.h \
  ../shared/color.h ../shared/image.h ../shared/gif.h ../shared/gif_read.h \
  ../shared/image.h img2pixel.h util.h gui.h slk_camera.h slk_canvas.h \
- slk_mapart.h
+ slk_mapart.h cleanup.h palette_builtin.h slk_limits.h
 blur.o: blur.c ../HLH_gui/HLH.h img2pixel.h ../shared/image.h
 sample.o: sample.c ../HLH_gui/HLH.h ../shared/image.h ../shared/color.h \
  img2pixel.h
@@ -253,7 +257,7 @@ sharp.o: sharp.c ../HLH_gui/HLH.h ../shared/color.h img2pixel.h \
 ../HLH/HLH_base_all.o: ../HLH/HLH_base_all.c ../HLH/HLH_base.h \
  ../HLH/HLH_json.h ../HLH/HLH_path.h ../HLH/HLH_string.c ../HLH/HLH_os.c \
  ../HLH/HLH_json.c ../HLH/HLH_path.c
-obj=  ./slk_mapart.o ./palette.o ./gamma.o ./slk_camera.o ./tint.o ./gui.o ./blur.o ./sample.o ./hscb.o ./kmeans.o ./dither.o ./dither_adaptive.o ./postprocess.o ./slk_canvas.o ./sharp.o ../shared/image.o ../shared/pcx.o ../shared/rand.o ../shared/gif_read.o ../shared/gif.o ../shared/color.o ../shared/png.o ../external/lua/loadlib.o ../external/lua/lapi.o ../external/lua/lstring.o ../external/lua/lcode.o ../external/lua/ltm.o ../external/lua/lopcodes.o ../external/lua/lparser.o ../external/lua/lzio.o ../external/lua/linit.o ../external/lua/llex.o ../external/lua/loslib.o ../external/lua/lobject.o ../external/lua/lstrlib.o ../external/lua/lbaselib.o ../external/lua/lmathlib.o ../external/lua/lctype.o ../external/lua/lgc.o ../external/lua/liolib.o ../external/lua/lutf8lib.o ../external/lua/ldo.o ../external/lua/lstate.o ../external/lua/ltable.o ../external/lua/ldump.o ../external/lua/ltablib.o ../external/lua/lauxlib.o ../external/lua/lmem.o ../external/lua/lcorolib.o ../external/lua/lfunc.o ../external/lua/ldebug.o ../external/lua/lundump.o ../external/lua/lvm.o ../external/lua/ldblib.o ../HLH_gui/HLH_gui_all.o ../HLH/HLH_base_all.o
+obj=  ./slk_mapart.o ./cleanup.o ./palette.o ./slk_limits.o ./gamma.o ./slk_camera.o ./palette_builtin.o ./tint.o ./gui.o ./blur.o ./sample.o ./hscb.o ./kmeans.o ./dither.o ./dither_adaptive.o ./postprocess.o ./slk_canvas.o ./sharp.o ../shared/image.o ../shared/pcx.o ../shared/rand.o ../shared/gif_read.o ../shared/gif.o ../shared/color.o ../shared/png.o ../external/lua/loadlib.o ../external/lua/lapi.o ../external/lua/lstring.o ../external/lua/lcode.o ../external/lua/ltm.o ../external/lua/lopcodes.o ../external/lua/lparser.o ../external/lua/lzio.o ../external/lua/linit.o ../external/lua/llex.o ../external/lua/loslib.o ../external/lua/lobject.o ../external/lua/lstrlib.o ../external/lua/lbaselib.o ../external/lua/lmathlib.o ../external/lua/lctype.o ../external/lua/lgc.o ../external/lua/liolib.o ../external/lua/lutf8lib.o ../external/lua/ldo.o ../external/lua/lstate.o ../external/lua/ltable.o ../external/lua/ldump.o ../external/lua/ltablib.o ../external/lua/lauxlib.o ../external/lua/lmem.o ../external/lua/lcorolib.o ../external/lua/lfunc.o ../external/lua/ldebug.o ../external/lua/lundump.o ../external/lua/lvm.o ../external/lua/ldblib.o ../HLH_gui/HLH_gui_all.o ../HLH/HLH_base_all.o
 main/main.o: main/main.c ../HLH_gui/HLH.h ../HLH_gui/HLH_path.h \
  ../HLH_gui/HLH_rw.h main/../../external/fopen_utf8.h ../3rd/cute_files.h \
  ../HLH/HLH_base.h ../HLH_gui/HLH_gui.h ../HLH_gui/HLH_gui_theme.h \
@@ -265,7 +269,8 @@ main/main_cmd.o: main/main_cmd.c ../HLH_gui/HLH.h ../HLH_gui/HLH_path.h \
  ../HLH_gui/HLH_gui_theme.h ../HLH/HLH_json.h ../external/lua/lua.h \
  ../external/lua/luaconf.h ../external/lua/lauxlib.h \
  ../external/lua/lua.h ../external/lua/lualib.h img2pixel.h \
- ../shared/image.h ../shared/gif.h ../shared/gif_read.h ../shared/image.h
+ ../shared/image.h cleanup.h img2pixel.h slk_limits.h ../shared/gif.h \
+ ../shared/gif_read.h ../shared/image.h
 img2pix_cmd: $(obj) main/main_cmd.o
 	gcc -o ../bin/SLK_img2pix_cmd $^ -Wall -Wextra -Wshadow -std=c99 -Wno-sign-compare -Wconversion -Wno-sign-conversion -Wno-unused -O3 -g -fno-omit-frame-pointer -I../HLH_gui/ -I../3rd/ -I../ -lm -fopenmp -I. -DLUA_USE_POSIX -lSDL3
 img2pix: $(obj) main/main.o

@@ -79,7 +79,13 @@ void slk_camera_clamp(SlkCamera *cam, SlkViewport vp, int world_w, int world_h)
    double half_h = (double)vp.h/(2.0*cam->zoom);
 
    if((double)world_w*cam->zoom<=(double)vp.w)
-      cam->cx = (double)world_w*0.5;
+   {
+      double slack = half_w-(double)world_w*0.5;
+      if(cam->cx<(double)world_w*0.5-slack)
+         cam->cx = (double)world_w*0.5-slack;
+      if(cam->cx>(double)world_w*0.5+slack)
+         cam->cx = (double)world_w*0.5+slack;
+   }
    else
    {
       if(cam->cx<half_w)
@@ -89,7 +95,13 @@ void slk_camera_clamp(SlkCamera *cam, SlkViewport vp, int world_w, int world_h)
    }
 
    if((double)world_h*cam->zoom<=(double)vp.h)
-      cam->cy = (double)world_h*0.5;
+   {
+      double slack = half_h-(double)world_h*0.5;
+      if(cam->cy<(double)world_h*0.5-slack)
+         cam->cy = (double)world_h*0.5-slack;
+      if(cam->cy>(double)world_h*0.5+slack)
+         cam->cy = (double)world_h*0.5+slack;
+   }
    else
    {
       if(cam->cy<half_h)

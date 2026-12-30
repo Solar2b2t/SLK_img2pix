@@ -508,9 +508,16 @@ static int64_t slk_canvas_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, v
       if(canvas->compare&&canvas->output_tex!=NULL)
       {
          int middle = vp.x+(vp.w*canvas->split)/2048;
-         HLH_gui_draw_rectangle_fill(&canvas->e,HLH_gui_rect_make(middle-scale,vp.y,middle+scale,vp.y+vp.h),HLH_gui_theme_current.bg);
-         HLH_gui_draw_rectangle_fill(&canvas->e,HLH_gui_rect_make(middle-2*scale,vp.y,middle-scale,vp.y+vp.h),HLH_gui_theme_current.bevel_dark);
-         HLH_gui_draw_rectangle_fill(&canvas->e,HLH_gui_rect_make(middle+scale,vp.y,middle+2*scale,vp.y+vp.h),HLH_gui_theme_current.bevel_light);
+         int bar = 3*scale;
+         HLH_gui_draw_rectangle_fill(&canvas->e,HLH_gui_rect_make(middle-bar,vp.y,middle+bar,vp.y+vp.h),0xff000000);
+         HLH_gui_draw_rectangle_fill(&canvas->e,HLH_gui_rect_make(middle-scale,vp.y,middle+scale,vp.y+vp.h),0xffffffff);
+
+         int handle = 7*scale;
+         int cy = vp.y+vp.h/2;
+         HLH_gui_draw_rectangle_fill(&canvas->e,HLH_gui_rect_make(middle-handle,cy-handle,middle+handle,cy+handle),0xff000000);
+         HLH_gui_draw_rectangle_fill(&canvas->e,HLH_gui_rect_make(middle-handle+2*scale,cy-handle+2*scale,middle+handle-2*scale,cy+handle-2*scale),0xfff2f2f2);
+         for(int i = -1;i<=1;i++)
+            HLH_gui_draw_rectangle_fill(&canvas->e,HLH_gui_rect_make(middle-3*scale,cy+i*3*scale-scale,middle+3*scale,cy+i*3*scale+scale),0xff202020);
       }
 
       return 0;

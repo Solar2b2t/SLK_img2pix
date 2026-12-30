@@ -130,6 +130,7 @@ static SLK_img8and32 slk_assign_median(Image64 *img, const SLK_dither_config *co
 static void slk_dither_threshold_apply(Image64 *img, int size, const float *threshold, const SLK_dither_config *config, const SlkDitherGuard *guard);
 static SLK_img8and32 slk_dither_floyd(Image64 *img, const SLK_dither_config *config, const SlkDitherGuard *guard);
 static SLK_img8and32 slk_dither_floyd2(Image64 *img, const SLK_dither_config *config, const SlkDitherGuard *guard);
+static SLK_img8and32 slk_dither_atkinson(Image64 *img, const SLK_dither_config *config, const SlkDitherGuard *guard);
 static void slk_floyd_apply_error(Image64 *img, float er, float eg, float eb, int x, int y);
 static void slk_dither_spread(Image64 *img, const SlkDitherGuard *guard, float er, float eg, float eb,
                               int sx, int sy, int tx, int ty, float base_strength);
@@ -140,6 +141,7 @@ static SLK_img8and32 slk_dither_picocad(Image64 *img, const SLK_dither_config *c
 static void slk_color_closest_two(uint64_t c, const SLK_dither_config *config, uint8_t *index0, uint8_t *index1, float *t);
 
 static void slk_color32_to_lab(uint32_t c, float *l0, float *l1, float *l2);
+static void slk_color32_to_oklab(uint32_t c, float *l0, float *l1, float *l2);
 static void slk_color32_to_rgb(uint32_t c, float *l0, float *l1, float *l2);
 
 static uint8_t slk_color_closest(uint64_t c, const SLK_dither_config *config);
@@ -219,6 +221,7 @@ static bool slk_dither_is_diffusion(SLK_dither mode)
    {
    case SLK_DITHER_FLOYD:
    case SLK_DITHER_FLOYD2:
+   case SLK_DITHER_ATKINSON:
    case SLK_DITHER_STUCKI:
    case SLK_DITHER_BURKES:
    case SLK_DITHER_SIERRA:
@@ -275,6 +278,11 @@ SLK_img8and32 image64_dither(Image64 *img, const SLK_dither_config *config)
       for(int i = 0;i<config->palette_colors;i++)
          slk_color32_to_lab(config->palette[i],&slk_palette[i][0],&slk_palette[i][1],&slk_palette[i][2]);
       break;
+   case SLK_OKLAB:
+      slk_palette_size = config->palette_colors;
+      for(int i = 0;i<config->palette_colors;i++)
+         slk_color32_to_oklab(config->palette[i],&slk_palette[i][0],&slk_palette[i][1],&slk_palette[i][2]);
+      break;
    }
 
    SlkDitherGuard *guard = NULL;
@@ -311,6 +319,7 @@ SLK_img8and32 image64_dither(Image64 *img, const SLK_dither_config *config)
       break;
    case SLK_DITHER_FLOYD: result = slk_dither_floyd(img,config,guard); break;
    case SLK_DITHER_FLOYD2: result = slk_dither_floyd2(img,config,guard); break;
+   case SLK_DITHER_ATKINSON: result = slk_dither_atkinson(img,config,guard); break;
    case SLK_DITHER_MEDIAN_CUT:
       result = slk_assign_median(img,config);
       break;
@@ -581,6 +590,9 @@ static SLK_img8and32 slk_assign_median(Image64 *img, const SLK_dither_config *co
          case SLK_LAB_CIEDE2000:
             slk_color32_to_lab(c,&c0,&c1,&c2);
             break;
+         case SLK_OKLAB:
+            slk_color32_to_oklab(c,&c0,&c1,&c2);
+            break;
          }
 
          for(int p = 0;p<config->palette_colors;p++)
@@ -765,6 +777,49 @@ static void slk_floyd_apply_error(Image64 *img, float er, float eg, float eb, in
 }
 
 //Generic error-diffusion, kernel decides which algorithm (Stucki/Burkes/Sierra/...)
+static SLK_img8and32 slk_dither_atkinson(Image64 *img, const SLK_dither_config *config, const SlkDitherGuard *guard)
+{
+   Image8 *img8 = image8_new(img->width,img->height);
+   Image32 *img32 = image32_new(img->width,img->height);
+
+   img8->color_count = config->palette_colors;
+   memcpy(img8->palette,config->palette,sizeof(img8->palette));
+   img32->width = img->width;
+   img32->height = img->height;
+
+   for(int y = 0;y<img->height;y++)
+   {
+      for(int x = 0;x<img->width;x++)
+      {
+         if((int)(color64_a(img->data[y*img->width+x])/128)<config->alpha_threshold)
+         {
+            img8->data[y*img->width+x] = 0;
+            img32->data[y*img->width+x] = 0;
+            continue;
+         }
+
+         uint64_t p = img->data[y*img->width+x];
+         uint8_t c = slk_color_closest(p,config);
+         img8->data[y*img->width+x] = c;
+         img32->data[y*img->width+x] = config->palette[c];
+
+         float error_r = (float)color32_r(color64_to_32(p))-(float)color32_r(config->palette[c]);
+         float error_g = (float)color32_g(color64_to_32(p))-(float)color32_g(config->palette[c]);
+         float error_b = (float)color32_b(color64_to_32(p))-(float)color32_b(config->palette[c]);
+         float base_strength = config->diffusion_strength;
+         if(guard!=NULL)
+            base_strength *= slk_dither_guard_flat_factor(guard,x,y);
+
+         static const int dx[6] = {1,2,-1,0,1,0};
+         static const int dy[6] = {0,0,1,1,1,2};
+         for(int k = 0;k<6;k++)
+            slk_dither_spread(img,guard,error_r/8.f,error_g/8.f,error_b/8.f,x,y,x+dx[k],y+dy[k],base_strength);
+      }
+   }
+
+   return (SLK_img8and32){img8,img32};
+}
+
 static SLK_img8and32 slk_dither_diffusion(Image64 *img, const SLK_dither_config *config, const SlkDitherGuard *guard, const slk_diffusion_kernel_entry *kernel, int kernel_count)
 {
    Image8 *out = image8_new(img->width,img->height);
@@ -828,6 +883,9 @@ static void slk_color_closest_two(uint64_t c, const SLK_dither_config *config, u
    case SLK_LAB_CIEDE2000:
       slk_color32_to_lab(color64_to_32(c),&c0,&c1,&c2);
       break;
+   case SLK_OKLAB:
+      slk_color32_to_oklab(color64_to_32(c),&c0,&c1,&c2);
+      break;
    }
 
    for(int i = 0;i<slk_palette_size;i++)
@@ -853,6 +911,9 @@ static void slk_color_closest_two(uint64_t c, const SLK_dither_config *config, u
          break;
       case SLK_LAB_CIEDE2000:
          dist = slk_dist_ciede2000(c0,c1,c2, slk_palette[i][0],slk_palette[i][1],slk_palette[i][2]);
+         break;
+      case SLK_OKLAB:
+         dist = slk_dist_rgb_euclidian(c0,c1,c2, slk_palette[i][0],slk_palette[i][1],slk_palette[i][2]);
          break;
       }
 
@@ -995,6 +1056,15 @@ static void slk_color32_to_lab(uint32_t c, float *l0, float *l1, float *l2)
    //-------------------------------------
 }
 
+
+static void slk_color32_to_oklab(uint32_t c, float *l0, float *l1, float *l2)
+{
+   colorf lab = oklab_from_lsrgb(lsrgb_from_color32(c));
+   *l0 = lab.c[0];
+   *l1 = lab.c[1];
+   *l2 = lab.c[2];
+}
+
 static uint8_t slk_color_closest(uint64_t c, const SLK_dither_config *config)
 {
    float min_dist = 1e12f;
@@ -1014,6 +1084,9 @@ static uint8_t slk_color_closest(uint64_t c, const SLK_dither_config *config)
    case SLK_LAB_CIE94:
    case SLK_LAB_CIEDE2000:
       slk_color32_to_lab(color64_to_32(c),&c0,&c1,&c2);
+      break;
+   case SLK_OKLAB:
+      slk_color32_to_oklab(color64_to_32(c),&c0,&c1,&c2);
       break;
    }
 
@@ -1040,6 +1113,9 @@ static uint8_t slk_color_closest(uint64_t c, const SLK_dither_config *config)
          break;
       case SLK_LAB_CIEDE2000:
          dist = slk_dist_ciede2000(c0,c1,c2, slk_palette[i][0],slk_palette[i][1],slk_palette[i][2]);
+         break;
+      case SLK_OKLAB:
+         dist = slk_dist_rgb_euclidian(c0,c1,c2, slk_palette[i][0],slk_palette[i][1],slk_palette[i][2]);
          break;
       }
 

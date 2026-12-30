@@ -43,6 +43,8 @@ You should have received a copy of the CC0 Public Domain Dedication along with t
 
 //Internal includes
 #include "img2pixel.h"
+#include "cleanup.h"
+#include "slk_limits.h"
 #include "shared/gif.h"
 #include "shared/gif_read.h"
 //#include "util.h"
@@ -66,6 +68,10 @@ static int size_relative_x = 2;
 static int size_relative_y = 2;
 static int size_absolute_x = 64;
 static int size_absolute_y = 64;
+static int cleanup_enabled = 0;
+static int cleanup_min_region = 4;
+static float cleanup_strength = 0.35f;
+static int cleanup_protect_details = 1;
 static float sharp_amount = 0.f;
 static float brightness = 0.f;
 static float contrast = 1.f;
@@ -229,6 +235,7 @@ static int slk_load_preset(const char *path)
    size_relative_y = HLH_json_get_object_integer(&root->root,HLH_string_lit("size_relative_y"),2);
    size_absolute_x = HLH_json_get_object_integer(&root->root,HLH_string_lit("size_absolute_x"),64);
    size_absolute_y = HLH_json_get_object_integer(&root->root,HLH_string_lit("size_absolute_y"),64);
+   slk_image_dimensions_clamp(&size_absolute_x,&size_absolute_y);
    sharp_amount = HLH_json_get_object_real(&root->root,HLH_string_lit("sharp_amount"),0.f);
    brightness = HLH_json_get_object_real(&root->root,HLH_string_lit("brightness"),0.f);
    contrast = HLH_json_get_object_real(&root->root,HLH_string_lit("contrast"),1.f);
@@ -245,6 +252,14 @@ static int slk_load_preset(const char *path)
    dither_config.flat_protection = (float)HLH_json_get_object_real(&root->root,HLH_string_lit("dither_flat_protection"),0.0f);
    dither_config.edge_protection = (float)HLH_json_get_object_real(&root->root,HLH_string_lit("dither_edge_protection"),0.0f);
    slk_dither_config_normalize(&dither_config);
+   cleanup_enabled = HLH_json_get_object_boolean(&root->root,HLH_string_lit("cleanup_enabled"),0);
+   cleanup_min_region = (int)HLH_json_get_object_integer(&root->root,HLH_string_lit("cleanup_min_region"),4);
+   cleanup_strength = (float)HLH_json_get_object_real(&root->root,HLH_string_lit("cleanup_strength"),0.35f);
+   cleanup_protect_details = (int)HLH_json_get_object_boolean(&root->root,HLH_string_lit("cleanup_protect_details"),1);
+   if(cleanup_min_region<1) cleanup_min_region = 1;
+   if(cleanup_min_region>64) cleanup_min_region = 64;
+   if(cleanup_strength<0.f) cleanup_strength = 0.f;
+   if(cleanup_strength>1.f) cleanup_strength = 1.f;
    dither_config.target_colors = HLH_json_get_object_integer(&root->root,HLH_string_lit("dither_target_colors"),8);
    dither_config.dither_mode = HLH_json_get_object_integer(&root->root,HLH_string_lit("dither_dither_mode"),2);
    dither_config.color_dist = HLH_json_get_object_integer(&root->root,HLH_string_lit("dither_color_dist"),2);
@@ -337,6 +352,7 @@ static int slk_process_image(const char *path_in, const char *path_out)
       width = size_absolute_x;
       height = size_absolute_y;
    }
+   slk_image_dimensions_clamp(&width,&height);
    Image64 *img64 = image32to64(img);
    image64_blur(img64,blur_amount);
    Image64 *sampled = image64_sample(img64,width,height,sample_mode,x_offset,y_offset);
@@ -367,7 +383,15 @@ static int slk_process_image(const char *path_in, const char *path_out)
       }
    }
 
+   Image64 *cleanup_source = (cleanup_enabled&&cleanup_protect_details)?image64_dup(sampled):NULL;
    SLK_img8and32 output = image64_dither(sampled, &dither_config);
+   if(cleanup_enabled&&output.img8!=NULL&&output.img32!=NULL)
+   {
+      SLK_cleanup_config cleanup = {cleanup_enabled,cleanup_min_region,cleanup_strength,cleanup_protect_details};
+      slk_cleanup_apply(output.img8,output.img32,dither_config.palette,
+                        dither_config.palette_colors,cleanup_source,&cleanup);
+   }
+   free(cleanup_source);
    //Image8 *out = image64_dither(sampled,&dither_config);
 
    char ext[512];
@@ -400,7 +424,15 @@ static int slk_process_image(const char *path_in, const char *path_out)
          image64_gamma(fsampled,gamma);
          image64_tint(fsampled,tint_red,tint_green,tint_blue);
 
+         Image64 *fcleanup_source = (cleanup_enabled&&cleanup_protect_details)?image64_dup(fsampled):NULL;
          SLK_img8and32 foutput = image64_dither(fsampled,&dither_config);
+         if(cleanup_enabled&&foutput.img8!=NULL&&foutput.img32!=NULL)
+         {
+            SLK_cleanup_config cleanup = {cleanup_enabled,cleanup_min_region,cleanup_strength,cleanup_protect_details};
+            slk_cleanup_apply(foutput.img8,foutput.img32,dither_config.palette,
+                              dither_config.palette_colors,fcleanup_source,&cleanup);
+         }
+         free(fcleanup_source);
          free(fsampled);
 
          gif_out_frames[fidx] = malloc(frame_bytes);
@@ -493,6 +525,10 @@ static void dump_defaults()
    HLH_json_object_add_real(&root->root,HLH_string_lit("dither_diffusion_strength"),dither_config.diffusion_strength);
    HLH_json_object_add_real(&root->root,HLH_string_lit("dither_flat_protection"),dither_config.flat_protection);
    HLH_json_object_add_real(&root->root,HLH_string_lit("dither_edge_protection"),dither_config.edge_protection);
+   HLH_json_object_add_boolean(&root->root,HLH_string_lit("cleanup_enabled"),cleanup_enabled);
+   HLH_json_object_add_integer(&root->root,HLH_string_lit("cleanup_min_region"),cleanup_min_region);
+   HLH_json_object_add_real(&root->root,HLH_string_lit("cleanup_strength"),cleanup_strength);
+   HLH_json_object_add_boolean(&root->root,HLH_string_lit("cleanup_protect_details"),cleanup_protect_details);
    HLH_json_object_add_integer(&root->root,HLH_string_lit("dither_target_colors"),dither_config.target_colors);
    HLH_json_object_add_integer(&root->root,HLH_string_lit("dither_dither_mode"),dither_config.dither_mode);
    HLH_json_object_add_integer(&root->root,HLH_string_lit("dither_color_dist"),dither_config.color_dist);
@@ -680,6 +716,10 @@ static Lua_field lua_fields[] =
    {"diffusion_strength",&dither_config.diffusion_strength,LUA_FIELD_FLOAT},
    {"flat_protection",&dither_config.flat_protection,LUA_FIELD_FLOAT},
    {"edge_protection",&dither_config.edge_protection,LUA_FIELD_FLOAT},
+   {"cleanup_enabled",&cleanup_enabled,LUA_FIELD_BOOL},
+   {"cleanup_min_region",&cleanup_min_region,LUA_FIELD_INT},
+   {"cleanup_strength",&cleanup_strength,LUA_FIELD_FLOAT},
+   {"cleanup_protect_details",&cleanup_protect_details,LUA_FIELD_BOOL},
    {"target_colors",&dither_config.target_colors,LUA_FIELD_INT},
    {"dither_mode",&dither_config.dither_mode,LUA_FIELD_INT},
    {"color_dist",&dither_config.color_dist,LUA_FIELD_INT},
