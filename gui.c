@@ -361,6 +361,7 @@ static SLK_dither_config dither_config = {.alpha_threshold = 128, .color_dist = 
 static uint8_t tint_red = 255;
 static uint8_t tint_green = 255;
 static uint8_t tint_blue = 255;
+static char gui_input_dir[1024] = {0};
 
 //cached
 static Image64 *cache_sample;
@@ -370,6 +371,7 @@ static Image64 *cache_tint;
 
 //Function prototypes
 static int64_t main_window_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp);
+static void gui_set_input_dir(const char *path);
 static int64_t batch_window_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp);
 static int64_t script_window_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp);
 static int64_t rb_radiobutton_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp);
@@ -1323,6 +1325,7 @@ static void gui_set_input_path(const char *path)
    }
    gui_input = img;
 
+   gui_set_input_dir(path);
    gui_process(0);
 }
 
@@ -1372,6 +1375,35 @@ static HLH_string gui_dialog_default_location(void)
    return HLH_string_from_cstring(folder);
 }
 
+static void gui_set_input_dir(const char *path)
+{
+   gui_input_dir[0] = '\0';
+   if(path==NULL||path[0]=='\0')
+      return;
+
+   const char *slash = NULL;
+   for(const char *p = path;*p!='\0';p++)
+   {
+      if(*p=='/'||*p=='\\')
+         slash = p;
+   }
+   if(slash==NULL)
+      return;
+
+   size_t len = (size_t)(slash-path);
+   if(len>=sizeof(gui_input_dir))
+      len = sizeof(gui_input_dir)-1;
+   memcpy(gui_input_dir,path,len);
+   gui_input_dir[len] = '\0';
+}
+
+static HLH_string gui_dialog_input_location(void)
+{
+   if(gui_input_dir[0]!='\0')
+      return HLH_string_from_cstring(gui_input_dir);
+   return gui_dialog_default_location();
+}
+
 static int64_t menu_load_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp)
 {
    HLH_gui_menubutton *m = (HLH_gui_menubutton *)e;
@@ -1418,7 +1450,7 @@ static int64_t menu_save_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, vo
 
          HLH_gui_file_filter filters[] = {{"PNG", "png"}, {"TARGA", "tga"},
          {"QOI", "qoi"}, {"BMP", "bmp"}, {"pcx", "pcx"}};
-         HLH_gui_save_file_dialog(e->window, 0, 5, filters, gui_settings.path_image_output);
+         HLH_gui_save_file_dialog(e->window, 0, 5, filters, gui_dialog_input_location());
          gui.dialog_open = true;
 
 #if 0
@@ -1505,7 +1537,7 @@ static int64_t menu_save_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, vo
       else if(m->index==1)
       {
          HLH_gui_file_filter filters[] = {{"JSON", "json"}};
-         HLH_gui_save_file_dialog(e->window, 1, 1, filters, gui_settings.path_preset_output);
+         HLH_gui_save_file_dialog(e->window, 1, 1, filters, gui_dialog_input_location());
          gui.dialog_open = true;
 #if 0
          FILE *f = preset_save_select();
@@ -1564,7 +1596,7 @@ static int64_t menu_save_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, vo
       {
          HLH_gui_file_filter filters[] = {{"jasc-pal", "pal"}, {"hex", "hex"},
          {"gpl", "gpl"}};
-         HLH_gui_save_file_dialog(e->window, 2, 3, filters, gui_settings.path_preset_output);
+         HLH_gui_save_file_dialog(e->window, 2, 3, filters, gui_dialog_input_location());
          gui.dialog_open = true;
 #if 0
          char ext[512] = {0};
@@ -1708,8 +1740,8 @@ static int64_t slider_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void 
             scale_relative = 0;
             size_absolute_x = mw;
             size_absolute_y = mh;
-            HLH_gui_slider_set(gui.slider_width,size_absolute_x-1,4095,1,1);
-            HLH_gui_slider_set(gui.slider_height,size_absolute_y-1,4095,1,1);
+            HLH_gui_slider_set(gui.slider_width,size_absolute_x-1,SLK_MAX_SLIDER_DIM-1,1,1);
+            HLH_gui_slider_set(gui.slider_height,size_absolute_y-1,SLK_MAX_SLIDER_DIM-1,1,1);
             HLH_gui_radiobutton_set(gui.sample_scale_mode[0],1,1);
             gui_process(0);
          }
@@ -1869,8 +1901,20 @@ static int64_t entry_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *
          scale_relative = 0;
          HLH_gui_slider_set(gui.slider_width,size_absolute_x>SLK_MAX_SLIDER_DIM?SLK_MAX_SLIDER_DIM-1:size_absolute_x-1,SLK_MAX_SLIDER_DIM-1,0,1);
          HLH_gui_slider_set(gui.slider_height,size_absolute_y>SLK_MAX_SLIDER_DIM?SLK_MAX_SLIDER_DIM-1:size_absolute_y-1,SLK_MAX_SLIDER_DIM-1,0,1);
+         map_grid_cols = size_absolute_x/128;
+         map_grid_rows = size_absolute_y/128;
+         if(map_grid_cols<1) map_grid_cols = 1;
+         if(map_grid_rows<1) map_grid_rows = 1;
+         if(map_grid_cols>SLK_MAX_MAP_GRID) map_grid_cols = SLK_MAX_MAP_GRID;
+         if(map_grid_rows>SLK_MAX_MAP_GRID) map_grid_rows = SLK_MAX_MAP_GRID;
+         HLH_gui_slider_set(gui.slider_map_cols,map_grid_cols-1,SLK_MAX_MAP_GRID-1,1,1);
+         HLH_gui_slider_set(gui.slider_map_rows,map_grid_rows-1,SLK_MAX_MAP_GRID-1,1,1);
          HLH_gui_radiobutton_set(gui.sample_scale_mode[0],1,1);
          char dimension_buffer[64];
+         snprintf(dimension_buffer,sizeof(dimension_buffer),"%d",map_grid_cols);
+         HLH_gui_entry_set(gui.entry_map_cols,dimension_buffer);
+         snprintf(dimension_buffer,sizeof(dimension_buffer),"%d",map_grid_rows);
+         HLH_gui_entry_set(gui.entry_map_rows,dimension_buffer);
          snprintf(dimension_buffer,sizeof(dimension_buffer),"%d",size_absolute_x);
          HLH_gui_entry_set(gui.entry_width,dimension_buffer);
          snprintf(dimension_buffer,sizeof(dimension_buffer),"%d",size_absolute_y);
@@ -1935,15 +1979,15 @@ static int64_t entry_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *
       {
          int value = (int)strtol(entry->entry,NULL,10);
          if(value<1) value = 1;
-         if(value>32) value = 32;
-         HLH_gui_slider_set(gui.slider_map_cols,value-1,31,1,1);
+         if(value>SLK_MAX_MAP_GRID) value = SLK_MAX_MAP_GRID;
+         HLH_gui_slider_set(gui.slider_map_cols,value-1,SLK_MAX_MAP_GRID-1,1,1);
       }
       else if(entry->e.usr==ENTRY_MAP_ROWS)
       {
          int value = (int)strtol(entry->entry,NULL,10);
          if(value<1) value = 1;
-         if(value>32) value = 32;
-         HLH_gui_slider_set(gui.slider_map_rows,value-1,31,1,1);
+         if(value>SLK_MAX_MAP_GRID) value = SLK_MAX_MAP_GRID;
+         HLH_gui_slider_set(gui.slider_map_rows,value-1,SLK_MAX_MAP_GRID-1,1,1);
       }
       else if(entry->e.usr==ENTRY_TARGET_COLORS)
       {
@@ -2054,9 +2098,9 @@ static int64_t button_add_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, v
       else if(button->e.usr==BUTTON_Y_OFF)
          HLH_gui_slider_set(gui.slider_y_off,(int)((y_offset+0.1f)*500.f),500,1,1);
       else if(button->e.usr==BUTTON_WIDTH)
-         HLH_gui_slider_set(gui.slider_width,size_absolute_x+8-1,4095,1,1);
+         HLH_gui_slider_set(gui.slider_width,size_absolute_x+8-1,SLK_MAX_SLIDER_DIM-1,1,1);
       else if(button->e.usr==BUTTON_HEIGHT)
-         HLH_gui_slider_set(gui.slider_height,size_absolute_y+8-1,4095,1,1);
+         HLH_gui_slider_set(gui.slider_height,size_absolute_y+8-1,SLK_MAX_SLIDER_DIM-1,1,1);
       else if(button->e.usr==BUTTON_SCALE_X)
          HLH_gui_slider_set(gui.slider_scale_x,size_relative_x+1-1,31,1,1);
       else if(button->e.usr==BUTTON_SCALE_Y)
@@ -2104,9 +2148,9 @@ static int64_t button_add_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, v
       else if(button->e.usr==BUTTON_CLEANUP_STRENGTH)
          HLH_gui_slider_set(gui.slider_cleanup_strength,(int)((cleanup_strength+0.1f)*100.f),100,1,1);
       else if(button->e.usr==BUTTON_MAP_COLS)
-         HLH_gui_slider_set(gui.slider_map_cols,map_grid_cols+1-1,31,1,1);
+         HLH_gui_slider_set(gui.slider_map_cols,map_grid_cols+1-1,SLK_MAX_MAP_GRID-1,1,1);
       else if(button->e.usr==BUTTON_MAP_ROWS)
-         HLH_gui_slider_set(gui.slider_map_rows,map_grid_rows+1-1,31,1,1);
+         HLH_gui_slider_set(gui.slider_map_rows,map_grid_rows+1-1,SLK_MAX_MAP_GRID-1,1,1);
    }
 
    return 0;
@@ -2124,9 +2168,9 @@ static int64_t button_sub_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, v
       else if(button->e.usr==BUTTON_Y_OFF)
          HLH_gui_slider_set(gui.slider_y_off,(int)((y_offset-0.1f)*500.f),500,1,1);
       else if(button->e.usr==BUTTON_WIDTH)
-         HLH_gui_slider_set(gui.slider_width,size_absolute_x-8-1,4095,1,1);
+         HLH_gui_slider_set(gui.slider_width,size_absolute_x-8-1,SLK_MAX_SLIDER_DIM-1,1,1);
       else if(button->e.usr==BUTTON_HEIGHT)
-         HLH_gui_slider_set(gui.slider_height,size_absolute_y-8-1,4095,1,1);
+         HLH_gui_slider_set(gui.slider_height,size_absolute_y-8-1,SLK_MAX_SLIDER_DIM-1,1,1);
       else if(button->e.usr==BUTTON_SCALE_X)
          HLH_gui_slider_set(gui.slider_scale_x,size_relative_x-1-1,31,1,1);
       else if(button->e.usr==BUTTON_SCALE_Y)
@@ -2174,9 +2218,9 @@ static int64_t button_sub_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, v
       else if(button->e.usr==BUTTON_CLEANUP_STRENGTH)
          HLH_gui_slider_set(gui.slider_cleanup_strength,(int)((cleanup_strength-0.1f)*100.f),100,1,1);
       else if(button->e.usr==BUTTON_MAP_COLS)
-         HLH_gui_slider_set(gui.slider_map_cols,map_grid_cols-1-1,31,1,1);
+         HLH_gui_slider_set(gui.slider_map_cols,map_grid_cols-1-1,SLK_MAX_MAP_GRID-1,1,1);
       else if(button->e.usr==BUTTON_MAP_ROWS)
-         HLH_gui_slider_set(gui.slider_map_rows,map_grid_rows-1-1,31,1,1);
+         HLH_gui_slider_set(gui.slider_map_rows,map_grid_rows-1-1,SLK_MAX_MAP_GRID-1,1,1);
    }
 
    return 0;
@@ -2648,8 +2692,8 @@ void gui_load_preset(FILE *f)
       map_grid_rows = size_absolute_y/128;
       if(map_grid_cols<1) map_grid_cols = 1;
       if(map_grid_rows<1) map_grid_rows = 1;
-      if(map_grid_cols>32) map_grid_cols = 32;
-      if(map_grid_rows>32) map_grid_rows = 32;
+      if(map_grid_cols>SLK_MAX_MAP_GRID) map_grid_cols = SLK_MAX_MAP_GRID;
+      if(map_grid_rows>SLK_MAX_MAP_GRID) map_grid_rows = SLK_MAX_MAP_GRID;
       sharp_amount = (float)HLH_json_get_object_real(&root->root,HLH_string_lit("sharp_amount"),0.f);
       brightness = (float)HLH_json_get_object_real(&root->root,HLH_string_lit("brightness"),0.f);
       contrast = (float)HLH_json_get_object_real(&root->root,HLH_string_lit("contrast"),1.f);
@@ -2779,8 +2823,8 @@ static void gui_refresh_settings_widgets(void)
    HLH_gui_slider_set(gui.slider_y_off,(int)(y_offset*500.f),500,1,1);
    HLH_gui_slider_set(gui.slider_width,size_absolute_x>SLK_MAX_SLIDER_DIM?SLK_MAX_SLIDER_DIM-1:size_absolute_x-1,SLK_MAX_SLIDER_DIM-1,0,1);
    HLH_gui_slider_set(gui.slider_height,size_absolute_y>SLK_MAX_SLIDER_DIM?SLK_MAX_SLIDER_DIM-1:size_absolute_y-1,SLK_MAX_SLIDER_DIM-1,0,1);
-   HLH_gui_slider_set(gui.slider_map_cols,map_grid_cols-1,31,1,1);
-   HLH_gui_slider_set(gui.slider_map_rows,map_grid_rows-1,31,1,1);
+   HLH_gui_slider_set(gui.slider_map_cols,map_grid_cols-1,SLK_MAX_MAP_GRID-1,1,1);
+   HLH_gui_slider_set(gui.slider_map_rows,map_grid_rows-1,SLK_MAX_MAP_GRID-1,1,1);
    HLH_gui_slider_set(gui.slider_scale_x,size_relative_x-1,31,1,1);
    HLH_gui_slider_set(gui.slider_scale_y,size_relative_y-1,31,1,1);
    HLH_gui_slider_set(gui.slider_sharp,(int)(sharp_amount*500.f),500,1,1);

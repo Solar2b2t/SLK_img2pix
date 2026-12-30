@@ -14,7 +14,7 @@
 		"theme_bevel_light":4282861383,
 		"theme_text":4292927712,
 		"gui_scale":1,
-		"mapart_mask":256,
+		"mapart_mask":0,
 		"mapart_reference_alpha":56,
 		"mapart_grid_origin_x":0,
 		"mapart_grid_origin_y":0,
@@ -23,8 +23,8 @@
 		"viewport_source_h":1408,
 		"viewport_image_w":5120,
 		"viewport_image_h":1408,
-		"viewport_cx_norm":0.1181,
-		"viewport_cy_norm":0.3577,
-		"viewport_zoom_log2":3.3977,
+		"viewport_cx_norm":0.0317,
+		"viewport_cy_norm":0.1391,
+		"viewport_zoom_log2":3.9784,
 		"viewport_image_key":"/home/shariq/Downloads/python/Chibi/chibi_output/MapartistsOf2B2T.png"
 }
