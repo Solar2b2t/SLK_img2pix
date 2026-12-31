@@ -315,7 +315,7 @@ static struct
    HLH_gui_radiobutton *sample_sample_mode[6];
    HLH_gui_radiobutton *sample_scale_mode[2];
    HLH_gui_radiobutton *dither_dither_mode[18];
-   HLH_gui_radiobutton *dither_color_dist[7];
+   HLH_gui_radiobutton *dither_color_dist[11];
    HLH_gui_radiobutton *palette_builtin[8];
    HLH_gui_radiobutton *palette_colors[256];
 
@@ -779,6 +779,26 @@ void gui_construct(void)
       r->e.usr = 6;
       r->e.msg_usr = radiobutton_distance_msg;
       gui.dither_color_dist[6] = r;
+      r = HLH_gui_radiobutton_create(&group_distance->e,
+                                     (HLH_gui_flags){.style = 1, .fill_x = true},"Oklch        ",NULL);
+      r->e.usr = 7;
+      r->e.msg_usr = radiobutton_distance_msg;
+      gui.dither_color_dist[7] = r;
+      r = HLH_gui_radiobutton_create(&group_distance->e,
+                                     (HLH_gui_flags){.style = 1, .fill_x = true},"CMC l:c      ",NULL);
+      r->e.usr = 8;
+      r->e.msg_usr = radiobutton_distance_msg;
+      gui.dither_color_dist[8] = r;
+      r = HLH_gui_radiobutton_create(&group_distance->e,
+                                     (HLH_gui_flags){.style = 1, .fill_x = true},"CIE LCh      ",NULL);
+      r->e.usr = 9;
+      r->e.msg_usr = radiobutton_distance_msg;
+      gui.dither_color_dist[9] = r;
+      r = HLH_gui_radiobutton_create(&group_distance->e,
+                                     (HLH_gui_flags){.style = 1, .fill_x = true},"CAM16-UCS    ",NULL);
+      r->e.usr = 10;
+      r->e.msg_usr = radiobutton_distance_msg;
+      gui.dither_color_dist[10] = r;
       HLH_gui_radiobutton_set(first,1,1);
       const char *bar_distance[1] = {"RGB Euclidian \x1f"};
       gui_bar_distance = HLH_gui_menubar_create(&gui_groups_left[1]->e,
@@ -2999,7 +3019,7 @@ void gui_load_preset(FILE *f)
          sample_mode = 0;
       if(dither_config.dither_mode<SLK_DITHER_NONE||dither_config.dither_mode>SLK_DITHER_ATKINSON)
          dither_config.dither_mode = SLK_DITHER_NONE;
-      if(dither_config.color_dist<0||dither_config.color_dist>SLK_OKLAB)
+      if(dither_config.color_dist<0||dither_config.color_dist>SLK_CAM16_UCS)
          dither_config.color_dist = SLK_OKLAB;
       if(dither_config.palette_colors<1)
          dither_config.palette_colors = 1;
@@ -3848,6 +3868,10 @@ static void lua_push_colordist_enum_table(lua_State *L)
    ENUMVAL("LAB_CIE94",SLK_LAB_CIE94);
    ENUMVAL("LAB_CIEDE2000",SLK_LAB_CIEDE2000);
    ENUMVAL("OKLAB",SLK_OKLAB);
+   ENUMVAL("OKLCH",SLK_OKLCH);
+   ENUMVAL("CMC",SLK_CMC);
+   ENUMVAL("CIE_LCH",SLK_CIE_LCH);
+   ENUMVAL("CAM16_UCS",SLK_CAM16_UCS);
 #undef ENUMVAL
 }
 

@@ -144,6 +144,9 @@ static void slk_color_closest_two(uint64_t c, const SLK_dither_config *config, u
 
 static void slk_color32_to_lab(uint32_t c, float *l0, float *l1, float *l2);
 static void slk_color32_to_oklab(uint32_t c, float *l0, float *l1, float *l2);
+static void slk_color32_to_oklch(uint32_t c, float *l0, float *l1, float *l2);
+static void slk_color32_to_lch(uint32_t c, float *l0, float *l1, float *l2);
+static void slk_color32_to_cam16ucs(uint32_t c, float *l0, float *l1, float *l2);
 static void slk_color32_to_rgb(uint32_t c, float *l0, float *l1, float *l2);
 
 static uint8_t slk_color_closest(uint64_t c, const SLK_dither_config *config);
@@ -153,6 +156,8 @@ static float slk_dist_rgb_redmean(float a0, float a1, float a2, float b0, float 
 static float slk_dist_cie76(float a0, float a1, float a2, float b0, float b1, float b2);
 static float slk_dist_cie94(float a0, float a1, float a2, float b0, float b1, float b2);
 static float slk_dist_ciede2000(float b0, float b1, float b2, float c0, float c1, float c2);
+static float slk_dist_polar(float a0, float a1, float a2, float b0, float b1, float b2);
+static float slk_dist_cmc(float a0, float a1, float a2, float b0, float b1, float b2);
 
 static uint64_t rand_murmur3_avalanche64(uint64_t h);
 static void rand_xor_seed(rand_xor *xor, uint64_t seed);
@@ -218,7 +223,7 @@ void slk_dither_config_normalize(SLK_dither_config *config)
       config->target_colors = 1;
    if(config->target_colors>config->palette_colors)
       config->target_colors = config->palette_colors;
-   if(config->color_dist<SLK_RGB_EUCLIDIAN||config->color_dist>SLK_OKLAB)
+   if(config->color_dist<SLK_RGB_EUCLIDIAN||config->color_dist>SLK_CAM16_UCS)
       config->color_dist = SLK_OKLAB;
    if(config->dither_mode<SLK_DITHER_NONE||config->dither_mode>SLK_DITHER_ATKINSON)
       config->dither_mode = SLK_DITHER_NONE;
@@ -315,6 +320,26 @@ SLK_img8and32 image64_dither(Image64 *img, const SLK_dither_config *config)
       slk_palette_size = config->palette_colors;
       for(int i = 0;i<config->palette_colors;i++)
          slk_color32_to_oklab(config->palette[i],&slk_palette[i][0],&slk_palette[i][1],&slk_palette[i][2]);
+      break;
+   case SLK_OKLCH:
+      slk_palette_size = config->palette_colors;
+      for(int i = 0;i<config->palette_colors;i++)
+         slk_color32_to_oklch(config->palette[i],&slk_palette[i][0],&slk_palette[i][1],&slk_palette[i][2]);
+      break;
+   case SLK_CMC:
+      slk_palette_size = config->palette_colors;
+      for(int i = 0;i<config->palette_colors;i++)
+         slk_color32_to_lab(config->palette[i],&slk_palette[i][0],&slk_palette[i][1],&slk_palette[i][2]);
+      break;
+   case SLK_CIE_LCH:
+      slk_palette_size = config->palette_colors;
+      for(int i = 0;i<config->palette_colors;i++)
+         slk_color32_to_lch(config->palette[i],&slk_palette[i][0],&slk_palette[i][1],&slk_palette[i][2]);
+      break;
+   case SLK_CAM16_UCS:
+      slk_palette_size = config->palette_colors;
+      for(int i = 0;i<config->palette_colors;i++)
+         slk_color32_to_cam16ucs(config->palette[i],&slk_palette[i][0],&slk_palette[i][1],&slk_palette[i][2]);
       break;
    }
 
@@ -639,6 +664,18 @@ static SLK_img8and32 slk_assign_median(Image64 *img, const SLK_dither_config *co
          case SLK_OKLAB:
             slk_color32_to_oklab(c,&c0,&c1,&c2);
             break;
+         case SLK_OKLCH:
+            slk_color32_to_oklch(c,&c0,&c1,&c2);
+            break;
+         case SLK_CMC:
+            slk_color32_to_lab(c,&c0,&c1,&c2);
+            break;
+         case SLK_CIE_LCH:
+            slk_color32_to_lch(c,&c0,&c1,&c2);
+            break;
+         case SLK_CAM16_UCS:
+            slk_color32_to_cam16ucs(c,&c0,&c1,&c2);
+            break;
          }
 
          for(int p = 0;p<config->palette_colors;p++)
@@ -668,6 +705,18 @@ static SLK_img8and32 slk_assign_median(Image64 *img, const SLK_dither_config *co
                //Oklab is a Euclidean space; the palette and pixel were both
                //converted to Oklab above. Without this case median-cut left
                //every distance at zero under the default metric.
+               dist = slk_dist_rgb_euclidian(slk_palette[p][0],slk_palette[p][1],slk_palette[p][2], c0, c1, c2);
+               break;
+            case SLK_OKLCH:
+               dist = slk_dist_polar(slk_palette[p][0],slk_palette[p][1],slk_palette[p][2],c0,c1,c2);
+               break;
+            case SLK_CMC:
+               dist = slk_dist_cmc(slk_palette[p][0],slk_palette[p][1],slk_palette[p][2],c0,c1,c2);
+               break;
+            case SLK_CIE_LCH:
+               dist = slk_dist_polar(slk_palette[p][0],slk_palette[p][1],slk_palette[p][2],c0,c1,c2);
+               break;
+            case SLK_CAM16_UCS:
                dist = slk_dist_rgb_euclidian(slk_palette[p][0],slk_palette[p][1],slk_palette[p][2], c0, c1, c2);
                break;
             }
@@ -981,6 +1030,18 @@ static void slk_color_closest_two(uint64_t c, const SLK_dither_config *config, u
    case SLK_OKLAB:
       slk_color32_to_oklab(color64_to_32(c),&c0,&c1,&c2);
       break;
+   case SLK_OKLCH:
+      slk_color32_to_oklch(color64_to_32(c),&c0,&c1,&c2);
+      break;
+   case SLK_CMC:
+      slk_color32_to_lab(color64_to_32(c),&c0,&c1,&c2);
+      break;
+   case SLK_CIE_LCH:
+      slk_color32_to_lch(color64_to_32(c),&c0,&c1,&c2);
+      break;
+   case SLK_CAM16_UCS:
+      slk_color32_to_cam16ucs(color64_to_32(c),&c0,&c1,&c2);
+      break;
    }
 
    for(int i = 0;i<slk_palette_size;i++)
@@ -1008,6 +1069,18 @@ static void slk_color_closest_two(uint64_t c, const SLK_dither_config *config, u
          dist = slk_dist_ciede2000(c0,c1,c2, slk_palette[i][0],slk_palette[i][1],slk_palette[i][2]);
          break;
       case SLK_OKLAB:
+         dist = slk_dist_rgb_euclidian(c0,c1,c2, slk_palette[i][0],slk_palette[i][1],slk_palette[i][2]);
+         break;
+      case SLK_OKLCH:
+         dist = slk_dist_polar(slk_palette[i][0],slk_palette[i][1],slk_palette[i][2],c0,c1,c2);
+         break;
+      case SLK_CMC:
+         dist = slk_dist_cmc(slk_palette[i][0],slk_palette[i][1],slk_palette[i][2],c0,c1,c2);
+         break;
+      case SLK_CIE_LCH:
+         dist = slk_dist_polar(slk_palette[i][0],slk_palette[i][1],slk_palette[i][2],c0,c1,c2);
+         break;
+      case SLK_CAM16_UCS:
          dist = slk_dist_rgb_euclidian(c0,c1,c2, slk_palette[i][0],slk_palette[i][1],slk_palette[i][2]);
          break;
       }
@@ -1160,6 +1233,160 @@ static void slk_color32_to_oklab(uint32_t c, float *l0, float *l1, float *l2)
    *l2 = lab.b;
 }
 
+static void slk_color32_to_oklch(uint32_t c, float *l0, float *l1, float *l2)
+{
+   SlkOklab lab = slk_oklab_from_srgb8(c);
+   *l0 = lab.L;
+   *l1 = sqrtf(lab.a*lab.a+lab.b*lab.b);
+   *l2 = atan2f(lab.b,lab.a);
+}
+
+static void slk_color32_to_lch(uint32_t c, float *l0, float *l1, float *l2)
+{
+   float lab0,lab1,lab2;
+   slk_color32_to_lab(c,&lab0,&lab1,&lab2);
+   *l0 = lab0;
+   *l1 = sqrtf(lab1*lab1+lab2*lab2);
+   *l2 = atan2f(lab2,lab1);
+}
+
+//CAM16-UCS with standard average-surround sRGB/D65 viewing conditions
+//(white point D65, L_A=64 cd/m^2, Y_b=20, c=0.69, N_c=1, F=1).
+typedef struct
+{
+   float rgb_w[3];
+   float d_rgb[3];
+   float fl;
+   float n;
+   float nbb;
+   float ncb;
+   float z;
+   float aw;
+   float c;
+   float nc;
+}SlkCam16View;
+
+static SlkCam16View slk_cam16_view;
+static int slk_cam16_ready = 0;
+
+static float slk_cam16_adapt(float rgb_c, float fl)
+{
+   float abs_c = fabsf(rgb_c);
+   float x = fl*abs_c/100.0f;
+   float xp = powf(x,0.42f);
+   float value = 400.0f*xp/(27.13f+xp)+0.1f;
+   return rgb_c<0.0f?-value:value;
+}
+
+static void slk_cam16_prepare(void)
+{
+   if(slk_cam16_ready)
+      return;
+   slk_cam16_ready = 1;
+
+   const float m16[3][3] = {
+      {0.401288f,0.650173f,-0.051461f},
+      {-0.250268f,1.204414f,0.045854f},
+      {-0.002079f,0.048952f,0.953127f},
+   };
+   const float xyz_w[3] = {95.047f,100.0f,108.883f};
+   float rgb_w[3];
+   for(int i = 0;i<3;i++)
+      rgb_w[i] = m16[i][0]*xyz_w[0]+m16[i][1]*xyz_w[1]+m16[i][2]*xyz_w[2];
+
+   float LA = 64.0f;
+   float Yb = 20.0f;
+   float F = 1.0f;
+   float c = 0.69f;
+   float Nc = 1.0f;
+   float D = F*(1.0f-(1.0f/3.6f)*expf((-LA-42.0f)/92.0f));
+   if(D<0.0f) D = 0.0f;
+   if(D>1.0f) D = 1.0f;
+   float d_rgb[3];
+   for(int i = 0;i<3;i++)
+      d_rgb[i] = D*100.0f/rgb_w[i]+1.0f-D;
+
+   float k = 1.0f/(5.0f*LA+1.0f);
+   float k4 = k*k*k*k;
+   float fl = 0.2f*k4*(5.0f*LA)+0.1f*powf(1.0f-k4,2.0f)*cbrtf(5.0f*LA);
+   float n = Yb/100.0f;
+   float nbb = 0.725f*powf(1.0f/n,0.2f);
+   float ncb = nbb;
+   float z = 1.48f+sqrtf(n);
+
+   float ra[3];
+   for(int i = 0;i<3;i++)
+      ra[i] = slk_cam16_adapt(d_rgb[i]*rgb_w[i],fl);
+   float aw = (2.0f*ra[0]+ra[1]+ra[2]/20.0f-0.305f)*nbb;
+
+   for(int i = 0;i<3;i++)
+   {
+      slk_cam16_view.rgb_w[i] = rgb_w[i];
+      slk_cam16_view.d_rgb[i] = d_rgb[i];
+   }
+   slk_cam16_view.fl = fl;
+   slk_cam16_view.n = n;
+   slk_cam16_view.nbb = nbb;
+   slk_cam16_view.ncb = ncb;
+   slk_cam16_view.z = z;
+   slk_cam16_view.aw = aw;
+   slk_cam16_view.c = c;
+   slk_cam16_view.nc = Nc;
+}
+
+static void slk_color32_to_cam16ucs(uint32_t c, float *l0, float *l1, float *l2)
+{
+   slk_cam16_prepare();
+   const SlkCam16View *v = &slk_cam16_view;
+   const float m16[3][3] = {
+      {0.401288f,0.650173f,-0.051461f},
+      {-0.250268f,1.204414f,0.045854f},
+      {-0.002079f,0.048952f,0.953127f},
+   };
+   colorf lrgb = lsrgb_from_color32(c);
+   float r = lrgb.c[0]*100.0f;
+   float g = lrgb.c[1]*100.0f;
+   float b = lrgb.c[2]*100.0f;
+   float x = 0.4124564f*r+0.3575761f*g+0.1804375f*b;
+   float y = 0.2126729f*r+0.7151522f*g+0.0721750f*b;
+   float z = 0.0193339f*r+0.1191920f*g+0.9503041f*b;
+
+   float rgb[3];
+   for(int i = 0;i<3;i++)
+      rgb[i] = m16[i][0]*x+m16[i][1]*y+m16[i][2]*z;
+
+   float ra[3];
+   for(int i = 0;i<3;i++)
+      ra[i] = slk_cam16_adapt(v->d_rgb[i]*rgb[i],v->fl);
+
+   float a = ra[0]-12.0f*ra[1]/11.0f+ra[2]/11.0f;
+   float bb = (ra[0]+ra[1]-2.0f*ra[2])/9.0f;
+   float h = atan2f(bb,a);
+   float h_deg = h*180.0f/PI32;
+   if(h_deg<0.0f)
+      h_deg += 360.0f;
+   float et = 0.25f*(cosf(h_deg*(PI32/180.0f)+2.0f)+3.8f);
+   float A = (2.0f*ra[0]+ra[1]+ra[2]/20.0f-0.305f)*v->nbb;
+   float J = 100.0f*powf(A/v->aw,v->c*v->z);
+   if(!isfinite(J)) J = 0.0f;
+   if(J<0.0f) J = 0.0f;
+   if(J>100.0f) J = 100.0f;
+
+   float denom = ra[0]+ra[1]+21.0f*ra[2]/20.0f;
+   float t = 0.0f;
+   if(fabsf(denom)>1e-6f)
+      t = (50000.0f/13.0f)*v->nc*v->ncb*et*sqrtf(a*a+bb*bb)/denom;
+   if(t<0.0f) t = 0.0f;
+   float alpha = powf(1.64f-powf(0.29f,v->n),0.73f);
+   float C = powf(t,0.9f)*sqrtf(J/100.0f)*alpha;
+   float M = C*powf(v->fl,0.25f);
+   float Jp = 1.7f*J/(1.0f+0.007f*J);
+   float Mp = log1pf(0.0228f*M)/0.0228f;
+   *l0 = Jp;
+   *l1 = Mp*cosf(h);
+   *l2 = Mp*sinf(h);
+}
+
 static uint8_t slk_color_closest(uint64_t c, const SLK_dither_config *config)
 {
    float min_dist = 1e12f;
@@ -1182,6 +1409,18 @@ static uint8_t slk_color_closest(uint64_t c, const SLK_dither_config *config)
       break;
    case SLK_OKLAB:
       slk_color32_to_oklab(color64_to_32(c),&c0,&c1,&c2);
+      break;
+   case SLK_OKLCH:
+      slk_color32_to_oklch(color64_to_32(c),&c0,&c1,&c2);
+      break;
+   case SLK_CMC:
+      slk_color32_to_lab(color64_to_32(c),&c0,&c1,&c2);
+      break;
+   case SLK_CIE_LCH:
+      slk_color32_to_lch(color64_to_32(c),&c0,&c1,&c2);
+      break;
+   case SLK_CAM16_UCS:
+      slk_color32_to_cam16ucs(color64_to_32(c),&c0,&c1,&c2);
       break;
    }
 
@@ -1210,6 +1449,18 @@ static uint8_t slk_color_closest(uint64_t c, const SLK_dither_config *config)
          dist = slk_dist_ciede2000(c0,c1,c2, slk_palette[i][0],slk_palette[i][1],slk_palette[i][2]);
          break;
       case SLK_OKLAB:
+         dist = slk_dist_rgb_euclidian(c0,c1,c2, slk_palette[i][0],slk_palette[i][1],slk_palette[i][2]);
+         break;
+      case SLK_OKLCH:
+         dist = slk_dist_polar(slk_palette[i][0],slk_palette[i][1],slk_palette[i][2],c0,c1,c2);
+         break;
+      case SLK_CMC:
+         dist = slk_dist_cmc(slk_palette[i][0],slk_palette[i][1],slk_palette[i][2],c0,c1,c2);
+         break;
+      case SLK_CIE_LCH:
+         dist = slk_dist_polar(slk_palette[i][0],slk_palette[i][1],slk_palette[i][2],c0,c1,c2);
+         break;
+      case SLK_CAM16_UCS:
          dist = slk_dist_rgb_euclidian(c0,c1,c2, slk_palette[i][0],slk_palette[i][1],slk_palette[i][2]);
          break;
       }
@@ -1332,6 +1583,57 @@ static float slk_dist_ciede2000(float b0, float b1, float b2, float c0, float c1
    //CIEDE2000 rotation term uses the hue *difference* H, not the mean
    //hue H_ (Sharma et al., "The CIEDE2000 Color-Difference Formula").
    return (float)((L/SL)*(L/SL)+(Cs/SC)*(Cs/SC)+(H/SH)*(H/SH)+RT*(Cs/SC)*(H/SH));
+}
+
+static float slk_dist_polar(float a0, float a1, float a2, float b0, float b1, float b2)
+{
+   double C1 = a1>0.0f?(double)a1:0.0;
+   double C2 = b1>0.0f?(double)b1:0.0;
+   double dL = (double)a0-(double)b0;
+   double dC = C1-C2;
+   double dh = (double)a2-(double)b2;
+   if(!isfinite(dh)||!isfinite(C1)||!isfinite(C2)||!isfinite(dL))
+      return INFINITY;
+   dh = remainder(dh,2.0*PI32);
+   double dH = 2.0*sqrt(C1*C2)*sin(dh*0.5);
+   return (float)(sqrt(dL*dL+dC*dC+dH*dH));
+}
+
+//CMC l:c (2:1). The first colour is the reference, as in the CMC standard.
+static float slk_dist_cmc(float a0, float a1, float a2, float b0, float b1, float b2)
+{
+   double L1 = a0, A1 = a1, B1 = a2;
+   double L2 = b0, A2 = b1, B2 = b2;
+   if(!isfinite(L1)||!isfinite(A1)||!isfinite(B1)||
+      !isfinite(L2)||!isfinite(A2)||!isfinite(B2))
+      return INFINITY;
+   double C1 = sqrt(A1*A1+B1*B1);
+   double C2 = sqrt(A2*A2+B2*B2);
+   double dL = L1-L2;
+   double dC = C1-C2;
+   double h1 = atan2(B1,A1);
+   double h2 = atan2(B2,A2);
+   double dh = remainder(h1-h2,2.0*PI32);
+   double dH = 2.0*sqrt(C1*C2)*fabs(sin(dh*0.5));
+
+   double SL = L1<16.0?0.511:(0.040975*L1)/(1.0+0.01765*L1);
+   double SC = (0.0638*C1)/(1.0+0.0131*C1)+0.638;
+   double C14 = C1*C1*C1*C1;
+   double F = sqrt(C14/(C14+1900.0));
+   double h1_deg = h1/(PI32/180.0f);
+   if(h1_deg<0.0)
+      h1_deg += 360.0;
+   double T = (h1_deg>=164.0&&h1_deg<=345.0)?
+      0.56+fabs(0.2*cos((h1_deg+168.0)*(PI32/180.0f))):
+      0.36+fabs(0.4*cos((h1_deg+35.0)*(PI32/180.0f)));
+   double SH = SC*(F*T+1.0-F);
+   if(SL<=1e-12||SC<=1e-12||SH<=1e-12)
+      return (dL==0.0&&dC==0.0&&dH==0.0)?0.0f:INFINITY;
+
+   double termL = dL/(2.0*SL);
+   double termC = dC/SC;
+   double termH = dH/SH;
+   return (float)sqrt(termL*termL+termC*termC+termH*termH);
 }
 
 static uint64_t rand_murmur3_avalanche64(uint64_t h)

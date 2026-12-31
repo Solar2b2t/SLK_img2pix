@@ -25,6 +25,10 @@ typedef enum
    SLK_LAB_CIE94,
    SLK_LAB_CIEDE2000,
    SLK_OKLAB,
+   SLK_OKLCH,
+   SLK_CMC,
+   SLK_CIE_LCH,
+   SLK_CAM16_UCS,
 }SLK_color_distance;
 
 typedef enum
