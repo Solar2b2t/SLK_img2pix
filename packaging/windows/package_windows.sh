@@ -1,11 +1,11 @@
 #!/bin/sh
-# UNVERIFIED Windows packaging template. Prepared on Linux; not executed
-# against a Windows build or clean Windows VM. Expects prebuilt Windows
-# binaries and SDL3/runtime DLLs. Produces a portable ZIP archive.
+# Packages prebuilt Windows binaries and their MinGW runtime DLLs into a
+# portable ZIP archive.
 #
 # Required environment:
 #   SDL3_DLL=/path/to/SDL3.dll
-#   MINGW_BIN=/path/to/mingw/bin    (required for MinGW builds; supplies runtime DLLs)
+#   MINGW_PREFIX=/path/to/ucrt64    (MSYS2 UCRT64 prefix)
+#   MINGW_BIN=/path/to/mingw/bin    (optional override for runtime DLLs)
 # Optional environment:
 #   SLK_BIN_DIR=/path/to/dir        (default: ../bin)
 #   SLK_NON_MINGW=1                 (explicitly opt out of requiring MinGW runtime DLLs)
@@ -25,8 +25,6 @@ NON_MINGW=0
 case "${SLK_NON_MINGW:-0}" in
    1|true|TRUE|yes|YES) NON_MINGW=1 ;;
 esac
-
-echo "UNVERIFIED: Windows packaging has not been tested on Windows." >&2
 
 for exe in SLK_img2pix.exe SLK_img2pix_cmd.exe; do
    if [ ! -f "$BIN_DIR/$exe" ]; then
@@ -51,16 +49,22 @@ cp "$SDL3_DLL" "$PKG_DIR/SDL3.dll"
 if [ "$NON_MINGW" -eq 1 ]; then
    echo "SLK_NON_MINGW=1: not bundling MinGW runtime DLLs." >&2
 else
+   if [ -z "${MINGW_BIN:-}" ] && [ -n "${MINGW_PREFIX:-}" ]; then
+      MINGW_BIN="$MINGW_PREFIX/bin"
+   fi
    if [ -z "${MINGW_BIN:-}" ] || [ ! -d "$MINGW_BIN" ]; then
-      echo "Set MINGW_BIN to the MinGW runtime DLL directory, or set SLK_NON_MINGW=1 for a non-MinGW build." >&2
+      echo "Set MINGW_PREFIX or MINGW_BIN to the MinGW runtime DLL directory, or set SLK_NON_MINGW=1 for a non-MinGW build." >&2
       exit 1
+   fi
+   if [ -z "${MINGW_PREFIX:-}" ]; then
+      MINGW_PREFIX=$(CDPATH= cd -- "$MINGW_BIN/.." && pwd)
    fi
    case "$ARCH" in
       i?86|x86) GCC_RT_DLL=libgcc_s_sjlj-1.dll ;;
       *) GCC_RT_DLL=libgcc_s_seh-1.dll ;;
    esac
    missing=""
-   for dll in libgomp-1.dll "$GCC_RT_DLL" libstdc++-6.dll libwinpthread-1.dll; do
+   for dll in libgomp-1.dll "$GCC_RT_DLL" libstdc++-6.dll libwinpthread-1.dll libiconv-2.dll; do
       if [ ! -f "$MINGW_BIN/$dll" ]; then
          missing="$missing $dll"
       fi
@@ -70,9 +74,25 @@ else
       echo "Provide the full MinGW runtime DLL set or set SLK_NON_MINGW=1 for a non-MinGW build." >&2
       exit 1
    fi
-   for dll in libgomp-1.dll "$GCC_RT_DLL" libstdc++-6.dll libwinpthread-1.dll; do
+   ICONV_LICENSE=""
+   for license in \
+      "$MINGW_PREFIX/share/licenses/libiconv/COPYING.LIB" \
+      "$MINGW_PREFIX/share/licenses/libiconv/COPYING" \
+      "$MINGW_PREFIX/share/doc/libiconv/COPYING.LIB"; do
+      if [ -s "$license" ]; then
+         ICONV_LICENSE="$license"
+         break
+      fi
+   done
+   if [ -z "$ICONV_LICENSE" ]; then
+      echo "Could not find the libiconv license under $MINGW_PREFIX/share." >&2
+      exit 1
+   fi
+   for dll in libgomp-1.dll "$GCC_RT_DLL" libstdc++-6.dll libwinpthread-1.dll libiconv-2.dll; do
       cp "$MINGW_BIN/$dll" "$PKG_DIR/"
    done
+   mkdir -p "$PKG_DIR/licenses"
+   cp "$ICONV_LICENSE" "$PKG_DIR/licenses/libiconv-COPYING.LIB"
 fi
 
 if [ -d "$ROOT/resources/palettes" ]; then
@@ -91,4 +111,4 @@ if [ ! -s "$ZIP" ]; then
    echo "Failed to create $ZIP" >&2
    exit 1
 fi
-echo "UNVERIFIED Windows package: $ZIP"
+echo "Windows package: $ZIP"
