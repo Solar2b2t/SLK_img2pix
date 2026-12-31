@@ -154,6 +154,7 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-sdl3
+            mingw-w64-ucrt-x86_64-libiconv
             mingw-w64-ucrt-x86_64-pkgconf
             zip
             unzip
@@ -174,12 +175,20 @@ jobs:
         run: |
           ../bin/SLK_img2pix_cmd.exe --help
 
+      - name: Inspect Windows runtime dependencies
+        run: |
+          for image in ../bin/SLK_img2pix.exe ../bin/SLK_img2pix_cmd.exe "$MINGW_PREFIX/bin/SDL3.dll"; do
+            echo "Runtime imports for $image:"
+            objdump -p "$image" | awk '/DLL Name:/{ print "  " $3 }'
+          done
+
       - name: Verify OpenMP runtime DLL
         run: test -f "$MINGW_PREFIX/bin/libgomp-1.dll"
 
       - name: Package Windows ZIP
         run: |
           SDL3_DLL="$MINGW_PREFIX/bin/SDL3.dll" \
+          MINGW_PREFIX="$MINGW_PREFIX" \
           MINGW_BIN="$MINGW_PREFIX/bin" \
           SLK_BIN_DIR="$PWD/../bin" \
             sh packaging/windows/package_windows.sh
@@ -189,7 +198,7 @@ jobs:
           set -eu
           zipfile=$(ls dist/SLK_img2pix-*-windows-*.zip)
           test -s "$zipfile"
-          for entry in SLK_img2pix.exe SLK_img2pix_cmd.exe SDL3.dll libgomp-1.dll libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll LICENSE; do
+          for entry in SLK_img2pix.exe SLK_img2pix_cmd.exe SDL3.dll libiconv-2.dll libcharset-1.dll libgomp-1.dll libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll LICENSE THIRD_PARTY_NOTICES.md licenses/libiconv-COPYING.LIB; do
             unzip -l "$zipfile" | grep -F "$entry" >/dev/null
           done
           check_dir="dist/windows-package-check"
@@ -198,10 +207,16 @@ jobs:
           unzip -q "$zipfile" -d "$check_dir"
           pkgdir=$(find "$check_dir" -mindepth 1 -maxdepth 1 -type d | head -n 1)
           test -n "$pkgdir"
-          test -f "$pkgdir/SDL3.dll"
-          test -f "$pkgdir/libgomp-1.dll"
+          for dll in SDL3.dll libiconv-2.dll libcharset-1.dll libgomp-1.dll libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll; do
+            test -f "$pkgdir/$dll"
+          done
           test -f "$pkgdir/LICENSE"
-          "$pkgdir/SLK_img2pix_cmd.exe" --help >/dev/null
+          test -f "$pkgdir/THIRD_PARTY_NOTICES.md"
+          test -s "$pkgdir/licenses/libiconv-COPYING.LIB"
+          WINDOWS_SYSTEM_DIR="$(cygpath -u "$WINDIR")/System32" \
+            sh packaging/windows/validate_windows_package.sh "$pkgdir"
+          WINDOWS_SYSTEM_DIR="$(cygpath -u "$WINDIR")/System32"
+          env PATH="$WINDOWS_SYSTEM_DIR" "$pkgdir/SLK_img2pix_cmd.exe" --help >/dev/null
           rm -rf "$check_dir"
 
       - name: Upload Windows package

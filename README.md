@@ -54,8 +54,8 @@ systems.
 
 Download `SLK_img2pix-<version>-windows-x86_64.zip`, extract the whole folder,
 and run `SLK_img2pix.exe` or `SLK_img2pix_cmd.exe`. Keep `SDL3.dll` and the
-bundled MinGW runtime DLLs in the same folder as the executables. The Windows
-build is CI-produced and unverified locally; it is unsigned, so Windows
+bundled MinGW runtime DLLs, including `libiconv-2.dll`, in the same folder as
+the executables. The Windows build is CI-produced and unsigned, so Windows
 SmartScreen may show a warning.
 
 ## macOS
