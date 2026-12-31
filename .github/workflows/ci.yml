@@ -235,8 +235,10 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          brew install sdl3 cmake ninja
-          MACOSX_DEPLOYMENT_TARGET=11.0 brew install --build-from-source libomp
+          brew install cmake ninja
+          HOMEBREW_MACOSX_DEPLOYMENT_TARGET=11.0 \
+          MACOSX_DEPLOYMENT_TARGET=11.0 \
+            brew install --build-from-source sdl3 libomp
 
       - name: Configure and build with CMake
         run: |
