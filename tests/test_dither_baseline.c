@@ -166,18 +166,20 @@ int main(int argc, char **argv)
                   uint64_t hash = run_case(&fixtures[fi],alpha_variant,(SLK_dither)mode,dist,colors);
 
                   char expected_line[512];
-                  snprintf(expected_line,sizeof(expected_line),"%s|a%d|m%02d|d%d|p%d|%016llx\n",
+                  snprintf(expected_line,sizeof(expected_line),"%s|a%d|m%02d|d%d|p%d|%016llx",
                            fixture_names[fi],alpha_variant,mode,(int)dist,colors,
                            (unsigned long long)hash);
 
                   if(generate)
                   {
                      fputs(expected_line,golden);
+                     fputc('\n',golden);
                   }
                   else
                   {
                      char actual_line[512];
                      assert(fgets(actual_line,sizeof(actual_line),golden)!=NULL);
+                     actual_line[strcspn(actual_line,"\r\n")] = '\0';
                      if(strcmp(actual_line,expected_line)!=0)
                      {
                         fprintf(stderr,"baseline mismatch: %s",expected_line);
