@@ -120,17 +120,23 @@ for executable in \
 done
 
 find "$CONTENTS/MacOS" "$CONTENTS/Frameworks" -type f -print |
-while IFS= read -r candidate; do
-   case "$candidate" in
-      "$CONTENTS/MacOS/SLK_img2pix.bin"|"$CONTENTS/MacOS/SLK_img2pix_cmd")
-         continue
-         ;;
-   esac
-   if file "$candidate" | grep -q 'Mach-O'; then
+{
+   validation_failed=0
+   while IFS= read -r candidate; do
       case "$candidate" in
-         "$CONTENTS/MacOS"/*) kind=executable ;;
-         *) kind=dependency ;;
+         "$CONTENTS/MacOS/SLK_img2pix.bin"|"$CONTENTS/MacOS/SLK_img2pix_cmd")
+            continue
+            ;;
       esac
-      validate_macho "$candidate" "$kind"
-   fi
-done
+      if file "$candidate" | grep -q 'Mach-O'; then
+         case "$candidate" in
+            "$CONTENTS/MacOS"/*) kind=executable ;;
+            *) kind=dependency ;;
+         esac
+         if ! validate_macho "$candidate" "$kind"; then
+            validation_failed=1
+         fi
+      fi
+   done
+   [ "$validation_failed" -eq 0 ]
+}
