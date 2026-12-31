@@ -27,15 +27,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install build dependencies and SDL3 runtime dependencies
+      - name: Install build dependencies
         run: |
           apt-get install -y --no-install-recommends \
-            build-essential cmake libsdl3-0
+            build-essential cmake curl
 
       - name: Build with Make
         run: make -j"$(nproc)"
 
       - name: Run Make tests
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/third_party/sdl3/lib/x86_64-linux-gnu
         run: make test
 
       - name: Smoke-test CLI
@@ -47,22 +49,60 @@ jobs:
         run: |
           cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release
           cmake --build build/cmake -j"$(nproc)"
-          ctest --test-dir build/cmake --output-on-failure
+          LD_LIBRARY_PATH="$PWD/third_party/sdl3/lib/x86_64-linux-gnu" \
+            ctest --test-dir build/cmake --output-on-failure
 
       - name: Build and test extension overlay
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/third_party/sdl3/lib/x86_64-linux-gnu
         run: make ext-test
 
-      - name: Build Linux portable package
-        run: ./packaging/linux/package_portable.sh
+      - name: Build Linux portable package (AppImage required)
+        run: SLK_REQUIRE_APPIMAGE=1 ./packaging/linux/package_portable.sh
 
-      - name: Smoke-test packaged CLI and archive
+      - name: Smoke-test packaged CLI, archive, and AppImage extraction
         run: |
-          for d in dist/SLK_img2pix-*-linux-*/; do
+          set -euo pipefail
+          shopt -s nullglob
+          packages=(dist/SLK_img2pix-*-linux-*/)
+          test "${#packages[@]}" -gt 0
+          for d in "${packages[@]}"; do
             d="${d%/}"
-            test -d "$d"
-            "$d/SLK_img2pix_cmd" --help
+            test -x "$d/SLK_img2pix_cmd"
+            "$d/SLK_img2pix_cmd" --help >/dev/null
           done
-          tar -tzf dist/SLK_img2pix-*-linux-*.tar.gz >/dev/null
+          tarballs=(dist/SLK_img2pix-*-linux-*.tar.gz)
+          test "${#tarballs[@]}" -gt 0
+          for tarball in "${tarballs[@]}"; do
+            test -s "$tarball"
+            tar -tzf "$tarball" >/dev/null
+          done
+          appimages=(dist/SLK_img2pix-*-linux-*.AppImage)
+          test "${#appimages[@]}" -gt 0
+          for appimage in "${appimages[@]}"; do
+            test -s "$appimage"
+            test -x "$appimage"
+            appimage_abs="$appimage"
+            case "$appimage_abs" in
+              /*) ;;
+              *) appimage_abs="$PWD/$appimage_abs" ;;
+            esac
+            check_dir=$(mktemp -d)
+            (cd "$check_dir" && "$appimage_abs" --appimage-extract >/dev/null)
+            test -x "$check_dir/squashfs-root/AppRun"
+            test -x "$check_dir/squashfs-root/usr/bin/SLK_img2pix_cmd"
+            test -s "$check_dir/squashfs-root/usr/lib/libSDL3.so.0"
+            test -f "$check_dir/squashfs-root/usr/share/applications/SLK_img2pix.desktop"
+            LD_LIBRARY_PATH="$check_dir/squashfs-root/usr/lib" \
+              "$check_dir/squashfs-root/usr/bin/SLK_img2pix_cmd" --help >/dev/null
+            rm -rf "$check_dir"
+          done
+
+      - name: Generate Linux checksums
+        run: |
+          cd dist
+          sha256sum SLK_img2pix-*-linux-*.tar.gz SLK_img2pix-*-linux-*.AppImage > SHA256SUMS
+          cat SHA256SUMS
 
       - name: Upload Linux package
         uses: actions/upload-artifact@v4
@@ -71,7 +111,8 @@ jobs:
           path: |
             dist/SLK_img2pix-*-linux-*.tar.gz
             dist/SLK_img2pix-*-linux-*.AppImage
-          if-no-files-found: warn
+            dist/SHA256SUMS
+          if-no-files-found: error
 
   windows:
     name: Windows build, test, package
@@ -95,6 +136,7 @@ jobs:
             mingw-w64-x86_64-SDL3
             mingw-w64-x86_64-pkgconf
             zip
+            unzip
 
       - name: Configure and build with CMake
         run: |
@@ -118,6 +160,26 @@ jobs:
           MINGW_BIN="$MINGW_PREFIX/bin" \
           SLK_BIN_DIR="$PWD/../bin" \
             sh packaging/windows/package_windows.sh
+
+      - name: Validate Windows ZIP and smoke-test packaged CLI
+        run: |
+          set -eu
+          zipfile=$(ls dist/SLK_img2pix-*-windows-*.zip)
+          test -s "$zipfile"
+          for entry in SLK_img2pix.exe SLK_img2pix_cmd.exe SDL3.dll libgomp-1.dll libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll LICENSE; do
+            unzip -l "$zipfile" | grep -F "$entry" >/dev/null
+          done
+          check_dir="dist/windows-package-check"
+          rm -rf "$check_dir"
+          mkdir -p "$check_dir"
+          unzip -q "$zipfile" -d "$check_dir"
+          pkgdir=$(find "$check_dir" -mindepth 1 -maxdepth 1 -type d | head -n 1)
+          test -n "$pkgdir"
+          test -f "$pkgdir/SDL3.dll"
+          test -f "$pkgdir/libgomp-1.dll"
+          test -f "$pkgdir/LICENSE"
+          "$pkgdir/SLK_img2pix_cmd.exe" --help >/dev/null
+          rm -rf "$check_dir"
 
       - name: Upload Windows package
         uses: actions/upload-artifact@v4
@@ -160,9 +222,27 @@ jobs:
           SLK_BIN_DIR="$PWD/../bin" \
             sh packaging/macos/package_macos.sh
 
+      - name: Validate macOS bundle and smoke-test packaged CLI
+        run: |
+          set -eu
+          app=$(find dist -maxdepth 3 -type d -name 'SLK_img2pix.app' | head -n 1)
+          test -n "$app"
+          test -f "$app/Contents/Info.plist"
+          test -x "$app/Contents/MacOS/SLK_img2pix"
+          test -x "$app/Contents/MacOS/SLK_img2pix_cmd"
+          test -f "$app/Contents/Frameworks/libSDL3.dylib"
+          test -f "$app/Contents/Frameworks/libomp.dylib"
+          "$app/Contents/MacOS/SLK_img2pix_cmd" --help >/dev/null
+          zipfile=$(ls dist/SLK_img2pix-*-macos-*.zip)
+          test -s "$zipfile"
+          unzip -l "$zipfile" | grep -F 'SLK_img2pix.app/Contents/MacOS/SLK_img2pix_cmd' >/dev/null
+          codesign --verify --deep --strict "$app"
+
       - name: Upload macOS package
         uses: actions/upload-artifact@v4
         with:
           name: SLK_img2pix-macos
-          path: dist/SLK_img2pix-*-macos-*.zip
+          path: |
+            dist/SLK_img2pix-*-macos-*.zip
+            dist/SLK_img2pix-*-macos-*.tar.gz
           if-no-files-found: error

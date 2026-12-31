@@ -13,7 +13,7 @@ launched, and tested on a clean macOS machine without Homebrew.
    This expects the vendored SoftLK/SDL3 headers under `third_party/` and
    produces `../bin/SLK_img2pix`, `../bin/SLK_img2pix_cmd`, and
    `../bin/SLK_img2pix.app`.
-2. Package from prebuilt binaries, optionally bundling dylibs:
+2. Package from prebuilt binaries, providing the matching dylibs:
 
    ```sh
    SDL3_DYLIB=/opt/homebrew/lib/libSDL3.dylib \
@@ -21,5 +21,8 @@ launched, and tested on a clean macOS machine without Homebrew.
      sh packaging/macos/package_macos.sh
    ```
 
-Signing, notarization, universal binaries, and clean-machine verification
-remain open release tasks.
+The script requires both `libSDL3.dylib` and `libomp.dylib`, verifies the bundle
+paths, and fails if `otool`/`install_name_tool` or `codesign` fails unless you
+explicitly pass `SLK_ALLOW_INSTALL_NAME_FAILURE=1`, `SLK_ALLOW_CODESIGN_FAILURE=1`,
+or `SLK_SKIP_CODESIGN=1`. Signing, notarization, universal binaries, and
+clean-machine verification remain open release tasks.

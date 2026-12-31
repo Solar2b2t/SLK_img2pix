@@ -6,7 +6,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <unistd.h>
+#endif
 
 #include "img2pixel.h"
 #include "shared/color.h"
@@ -58,6 +63,36 @@ Image8 *image32to8(const Image32 *img)
    }
 
    return out;
+}
+
+static void make_temp_path(char *out,size_t out_size,const char *suffix)
+{
+#ifdef _WIN32
+   char dir[MAX_PATH];
+   DWORD dir_len = GetTempPathA(MAX_PATH,dir);
+   if(dir_len==0||dir_len>=MAX_PATH)
+   {
+      dir[0]='.';
+      dir[1]='\0';
+   }
+   char base[MAX_PATH];
+   if(GetTempFileNameA(dir,"slk",0,base)==0)
+      snprintf(base,sizeof(base),"slk%lu",(unsigned long)GetCurrentProcessId());
+   else
+      remove(base);
+   snprintf(out,out_size,"%s%s",base,suffix);
+#else
+   const char *tmpdir = getenv("TMPDIR");
+   if(tmpdir==NULL||tmpdir[0]=='\0')
+      tmpdir = "/tmp";
+   char tmpl[512];
+   snprintf(tmpl,sizeof(tmpl),"%s/slk_XXXXXX",tmpdir);
+   int fd = mkstemp(tmpl);
+   assert(fd>=0);
+   close(fd);
+   remove(tmpl);
+   snprintf(out,out_size,"%s%s",tmpl,suffix);
+#endif
 }
 
 static void test_palette_clamp(void)
@@ -296,10 +331,8 @@ static void test_gamma_hardening(void)
 
 static void test_png_alpha(void)
 {
-   char path[] = "/tmp/slk_png_alpha_XXXXXX";
-   int fd = mkstemp(path);
-   assert(fd>=0);
-   close(fd);
+   char path[512];
+   make_temp_path(path,sizeof(path),".png");
 
    uint8_t rgba[8] = {255,0,0,255, 0,255,0,128};
    assert(rpng_save_image(path,(const char *)rgba,2,1,4,8)==0);
@@ -313,10 +346,8 @@ static void test_png_alpha(void)
    free(img);
    remove(path);
 
-   char path2[] = "/tmp/slk_png_gray_XXXXXX";
-   fd = mkstemp(path2);
-   assert(fd>=0);
-   close(fd);
+   char path2[512];
+   make_temp_path(path2,sizeof(path2),".png");
    uint8_t gray_alpha[4] = {80,128, 200,255};
    assert(rpng_save_image(path2,(const char *)gray_alpha,2,1,2,8)==0);
    img = png_load(path2);
@@ -333,10 +364,8 @@ static void test_png_alpha(void)
 static void test_gif_transparency(void)
 {
    uint32_t palette[2] = {color32(255,0,0,255),color32(0,0,255,255)};
-   char path[] = "/tmp/slk_gif_test_XXXXXX";
-   int fd = mkstemp(path);
-   assert(fd>=0);
-   close(fd);
+   char path[512];
+   make_temp_path(path,sizeof(path),".gif");
 
    uint8_t pixels[2] = {0,1};
    uint8_t *frames[1] = {pixels};
