@@ -1,0 +1,8 @@
+*.o
+/build/
+/tests/test_camera
+/tests/test_canvas
+/tests/test_dither_adaptive
+/tests/test_dither_baseline
+/tests/test_large_image
+/tests/test_major_features

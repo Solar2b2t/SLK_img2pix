@@ -6,9 +6,7 @@
 
 /*
  * Pixel-art palettes below are small, self-authored selections or documented
- * classic hardware colour sets. The map palette uses the 61 opaque Minecraft
- * map base colours and the game's 180/220/255 shade steps; only numeric colour
- * data is reproduced here, with no code or art assets from other converters.
+ * classic hardware colour sets.
  */
 
 typedef struct
@@ -16,7 +14,7 @@ typedef struct
    const char *name;
    const char *category;
    int count;
-   uint32_t colors[32];
+   uint32_t colors[256];
 }SlkSmallPalette;
 
 static const SlkSmallPalette slk_small_palettes[] = {
@@ -53,85 +51,86 @@ static const SlkSmallPalette slk_small_palettes[] = {
       {
          SLK_RGB(0,0,0), SLK_RGB(0,0,170), SLK_RGB(0,170,0), SLK_RGB(0,170,170),
          SLK_RGB(170,0,0), SLK_RGB(170,0,170), SLK_RGB(170,85,0), SLK_RGB(170,170,170),
-         SLK_RGB(85,85,85), SLK_RGB(85,85,255), SLK_RGB(85,255,85), SLK_RGB(85,255,255),
-         SLK_RGB(255,85,85), SLK_RGB(255,85,255), SLK_RGB(255,255,85), SLK_RGB(255,255,255)
-      }
-   }
+          SLK_RGB(85,85,85), SLK_RGB(85,85,255), SLK_RGB(85,255,85), SLK_RGB(85,255,255),
+          SLK_RGB(255,85,85), SLK_RGB(255,85,255), SLK_RGB(255,255,85), SLK_RGB(255,255,255)
+       }
+    },
+    //Palettes ingested from the Flat block GPL files shipped with the project.
+    {
+       "Flarpet", "pixel-art", 16,
+       {
+          SLK_RGB(20,21,21), SLK_RGB(65,65,65), SLK_RGB(132,132,132), SLK_RGB(220,221,220), SLK_RGB(132,44,44), SLK_RGB(88,65,44),
+          SLK_RGB(186,109,44), SLK_RGB(197,197,44), SLK_RGB(88,109,44), SLK_RGB(109,176,21), SLK_RGB(65,109,132), SLK_RGB(88,132,186),
+          SLK_RGB(44,65,153), SLK_RGB(109,54,153), SLK_RGB(153,65,186), SLK_RGB(208,109,142)
+       }
+    },
+    {
+       "Flat Fullblock", "pixel-art", 61,
+       {
+          SLK_RGB(21,21,21), SLK_RGB(31,18,13), SLK_RGB(65,65,65), SLK_RGB(86,86,86), SLK_RGB(96,96,96), SLK_RGB(132,132,132),
+          SLK_RGB(144,144,144), SLK_RGB(171,171,171), SLK_RGB(220,220,220), SLK_RGB(75,79,79), SLK_RGB(141,144,158), SLK_RGB(96,1,0),
+          SLK_RGB(220,0,0), SLK_RGB(49,35,30), SLK_RGB(122,51,39), SLK_RGB(132,44,44), SLK_RGB(116,92,84), SLK_RGB(65,43,30),
+          SLK_RGB(88,65,44), SLK_RGB(130,94,66), SLK_RGB(111,74,42), SLK_RGB(180,152,138), SLK_RGB(186,150,126), SLK_RGB(137,70,31),
+          SLK_RGB(186,109,44), SLK_RGB(123,102,62), SLK_RGB(220,217,211), SLK_RGB(160,114,31), SLK_RGB(213,201,140), SLK_RGB(215,205,66),
+          SLK_RGB(65,70,36), SLK_RGB(197,197,44), SLK_RGB(88,100,45), SLK_RGB(88,109,44), SLK_RGB(109,153,48), SLK_RGB(109,176,21),
+          SLK_RGB(0,106,0), SLK_RGB(0,187,50), SLK_RGB(109,144,129), SLK_RGB(17,155,114), SLK_RGB(50,122,120), SLK_RGB(79,188,183),
+          SLK_RGB(18,108,115), SLK_RGB(65,109,132), SLK_RGB(88,132,186), SLK_RGB(44,65,153), SLK_RGB(63,110,220), SLK_RGB(96,93,119),
+          SLK_RGB(55,55,220), SLK_RGB(138,138,220), SLK_RGB(65,53,79), SLK_RGB(109,54,153), SLK_RGB(153,65,186), SLK_RGB(74,37,53),
+          SLK_RGB(105,62,75), SLK_RGB(128,75,93), SLK_RGB(127,54,83), SLK_RGB(208,109,142), SLK_RGB(138,66,67), SLK_RGB(79,21,25),
+          SLK_RGB(163,41,42)
+       }
+    },
+    {
+       "Staircased Fullblock", "pixel-art", 180,
+       {
+          SLK_RGB(17,17,17), SLK_RGB(26,15,11), SLK_RGB(21,21,21), SLK_RGB(31,18,13), SLK_RGB(25,25,25), SLK_RGB(255,252,245),
+          SLK_RGB(255,255,255), SLK_RGB(53,53,53), SLK_RGB(65,65,65), SLK_RGB(70,70,70), SLK_RGB(76,76,76), SLK_RGB(79,79,79),
+          SLK_RGB(86,86,86), SLK_RGB(96,96,96), SLK_RGB(100,100,100), SLK_RGB(108,108,108), SLK_RGB(112,112,112), SLK_RGB(117,117,117),
+          SLK_RGB(132,132,132), SLK_RGB(140,140,140), SLK_RGB(144,144,144), SLK_RGB(153,153,153), SLK_RGB(167,167,167), SLK_RGB(171,171,171),
+          SLK_RGB(180,180,180), SLK_RGB(199,199,199), SLK_RGB(220,220,220), SLK_RGB(180,177,172), SLK_RGB(61,64,64), SLK_RGB(75,79,79),
+          SLK_RGB(87,92,92), SLK_RGB(115,118,129), SLK_RGB(141,144,158), SLK_RGB(108,36,36), SLK_RGB(79,1,0), SLK_RGB(96,1,0),
+          SLK_RGB(112,2,0), SLK_RGB(180,0,0), SLK_RGB(220,0,0), SLK_RGB(255,0,0), SLK_RGB(40,28,24), SLK_RGB(49,35,30),
+          SLK_RGB(57,41,35), SLK_RGB(95,75,69), SLK_RGB(37,22,16), SLK_RGB(100,42,32), SLK_RGB(122,51,39), SLK_RGB(132,44,44),
+          SLK_RGB(142,60,46), SLK_RGB(153,51,51), SLK_RGB(53,35,24), SLK_RGB(116,92,84), SLK_RGB(72,53,36), SLK_RGB(65,43,30),
+          SLK_RGB(76,50,35), SLK_RGB(135,107,98), SLK_RGB(88,65,44), SLK_RGB(102,76,51), SLK_RGB(106,76,54), SLK_RGB(147,124,113),
+          SLK_RGB(152,123,103), SLK_RGB(91,60,34), SLK_RGB(130,94,66), SLK_RGB(111,74,42), SLK_RGB(151,109,77), SLK_RGB(129,86,49),
+          SLK_RGB(180,152,138), SLK_RGB(112,57,25), SLK_RGB(186,150,126), SLK_RGB(137,70,31), SLK_RGB(152,89,36), SLK_RGB(159,82,36),
+          SLK_RGB(209,177,161), SLK_RGB(186,109,44), SLK_RGB(216,175,147), SLK_RGB(216,127,51), SLK_RGB(100,84,50), SLK_RGB(123,102,62),
+          SLK_RGB(143,119,72), SLK_RGB(220,217,211), SLK_RGB(131,93,25), SLK_RGB(160,114,31), SLK_RGB(186,133,36), SLK_RGB(174,164,115),
+          SLK_RGB(176,168,54), SLK_RGB(213,201,140), SLK_RGB(215,205,66), SLK_RGB(247,233,163), SLK_RGB(53,57,29), SLK_RGB(65,70,36),
+          SLK_RGB(76,82,42), SLK_RGB(161,161,36), SLK_RGB(197,197,44), SLK_RGB(229,229,51), SLK_RGB(250,238,77), SLK_RGB(72,82,37),
+          SLK_RGB(88,100,45), SLK_RGB(72,89,36), SLK_RGB(103,117,53), SLK_RGB(88,109,44), SLK_RGB(102,127,51), SLK_RGB(89,125,39),
+          SLK_RGB(109,153,48), SLK_RGB(127,178,56), SLK_RGB(89,144,17), SLK_RGB(109,176,21), SLK_RGB(127,204,25), SLK_RGB(0,87,0),
+          SLK_RGB(0,106,0), SLK_RGB(0,124,0), SLK_RGB(0,153,40), SLK_RGB(0,187,50), SLK_RGB(0,217,58), SLK_RGB(89,117,105),
+          SLK_RGB(109,144,129), SLK_RGB(127,167,150), SLK_RGB(14,127,93), SLK_RGB(17,155,114), SLK_RGB(21,180,133), SLK_RGB(40,100,98),
+          SLK_RGB(50,122,120), SLK_RGB(58,142,140), SLK_RGB(64,154,150), SLK_RGB(79,188,183), SLK_RGB(92,219,213), SLK_RGB(15,88,94),
+          SLK_RGB(18,108,115), SLK_RGB(22,126,134), SLK_RGB(53,89,108), SLK_RGB(65,109,132), SLK_RGB(76,127,153), SLK_RGB(72,108,152),
+          SLK_RGB(88,132,186), SLK_RGB(102,153,216), SLK_RGB(164,168,184), SLK_RGB(36,53,125), SLK_RGB(44,65,153), SLK_RGB(51,76,178),
+          SLK_RGB(52,90,180), SLK_RGB(63,110,220), SLK_RGB(74,128,255), SLK_RGB(79,76,97), SLK_RGB(96,93,119), SLK_RGB(112,108,138),
+          SLK_RGB(112,112,180), SLK_RGB(138,138,220), SLK_RGB(160,160,255), SLK_RGB(53,43,64), SLK_RGB(65,53,79), SLK_RGB(76,62,92),
+          SLK_RGB(89,44,125), SLK_RGB(109,54,153), SLK_RGB(127,63,178), SLK_RGB(125,53,152), SLK_RGB(153,65,186), SLK_RGB(178,76,216),
+          SLK_RGB(60,31,43), SLK_RGB(86,51,62), SLK_RGB(74,37,53), SLK_RGB(86,44,62), SLK_RGB(105,62,75), SLK_RGB(105,61,76),
+          SLK_RGB(122,73,88), SLK_RGB(128,75,93), SLK_RGB(104,44,68), SLK_RGB(149,87,108), SLK_RGB(127,54,83), SLK_RGB(148,63,96),
+          SLK_RGB(170,89,116), SLK_RGB(208,109,142), SLK_RGB(242,127,165), SLK_RGB(112,54,55), SLK_RGB(64,17,20), SLK_RGB(138,66,67),
+          SLK_RGB(79,21,25), SLK_RGB(92,25,29), SLK_RGB(160,77,78), SLK_RGB(133,33,34), SLK_RGB(163,41,42), SLK_RGB(188,48,49)
+       }
+    }
 };
-
-static const unsigned char slk_mapart_base[][3] = {
-   {109,153, 48},
-   {213,201,140},
-   {171,171,171},
-   {220,  0,  0},
-   {138,138,220},
-   {144,144,144},
-   {  0,106,  0},
-   {141,144,158},
-   {130, 94, 66},
-   { 96, 96, 96},
-   { 55, 55,220},
-   {123,102, 62},
-   {220,217,211},
-   {220,220,220},
-   {186,109, 44},
-   {153, 65,186},
-   { 88,132,186},
-   {197,197, 44},
-   {109,176, 21},
-   {208,109,142},
-   { 65, 65, 65},
-   {132,132,132},
-   { 65,109,132},
-   {109, 54,153},
-   { 44, 65,153},
-   { 88, 65, 44},
-   { 88,109, 44},
-   {132, 44, 44},
-   { 21, 21, 21},
-   {215,205, 66},
-   { 79,188,183},
-   { 63,110,220},
-   {  0,187, 50},
-   {111, 74, 42},
-   { 96,  1,  0},
-   {180,152,138},
-   {137, 70, 31},
-   {128, 75, 93},
-   { 96, 93,119},
-   {160,114, 31},
-   { 88,100, 45},
-   {138, 66, 67},
-   { 49, 35, 30},
-   {116, 92, 84},
-   { 75, 79, 79},
-   {105, 62, 75},
-   { 65, 53, 79},
-   { 65, 43, 30},
-   { 65, 70, 36},
-   {122, 51, 39},
-   { 31, 18, 13},
-   {163, 41, 42},
-   {127, 54, 83},
-   { 79, 21, 25},
-   { 18,108,115},
-   { 50,122,120},
-   { 74, 37, 53},
-   { 17,155,114},
-   { 86, 86, 86},
-   {186,150,126},
-   {109,144,129},
-};
-
 int slk_palette_builtin_count(void)
 {
-   return (int)(sizeof(slk_small_palettes)/sizeof(slk_small_palettes[0]))+1;
+   return (int)(sizeof(slk_small_palettes)/sizeof(slk_small_palettes[0]));
+}
+
+int slk_palette_builtin_default(void)
+{
+   for(int i = 0;i<(int)(sizeof(slk_small_palettes)/sizeof(slk_small_palettes[0]));i++)
+      if(strcmp(slk_small_palettes[i].name,"Flat Fullblock")==0)
+         return i;
+   return 0;
 }
 
 const char *slk_palette_builtin_name(int index)
 {
-   if(index==(int)(sizeof(slk_small_palettes)/sizeof(slk_small_palettes[0])))
-      return "Minecraft Map 183";
    if(index<0||index>=(int)(sizeof(slk_small_palettes)/sizeof(slk_small_palettes[0])))
       return NULL;
    return slk_small_palettes[index].name;
@@ -139,8 +138,6 @@ const char *slk_palette_builtin_name(int index)
 
 const char *slk_palette_builtin_category(int index)
 {
-   if(index==(int)(sizeof(slk_small_palettes)/sizeof(slk_small_palettes[0])))
-      return "map-art";
    if(index<0||index>=(int)(sizeof(slk_small_palettes)/sizeof(slk_small_palettes[0])))
       return NULL;
    return slk_small_palettes[index].category;
@@ -148,42 +145,11 @@ const char *slk_palette_builtin_category(int index)
 
 int slk_palette_builtin_fill(int index, uint32_t *colors, int capacity)
 {
-   int map_index = (int)(sizeof(slk_small_palettes)/sizeof(slk_small_palettes[0]));
    if(colors==NULL||capacity<=0)
       return 0;
-
-   if(index==map_index)
-   {
-      int base_count = (int)(sizeof(slk_mapart_base)/sizeof(slk_mapart_base[0]));
-      if(capacity<base_count*3)
-         return 0;
-      int out = 0;
-      for(int i = 0;i<base_count;i++)
-      {
-         int r = slk_mapart_base[i][0];
-         int g = slk_mapart_base[i][1];
-         int b = slk_mapart_base[i][2];
-         int dr = (r*180+110)/220;
-         int dg = (g*180+110)/220;
-         int db = (b*180+110)/220;
-         int lr = (r*255+110)/220;
-         int lg = (g*255+110)/220;
-         int lb = (b*255+110)/220;
-         if(dr>255) dr = 255;
-         if(dg>255) dg = 255;
-         if(db>255) db = 255;
-         if(lr>255) lr = 255;
-         if(lg>255) lg = 255;
-         if(lb>255) lb = 255;
-         colors[out++] = SLK_RGB(dr,dg,db);
-         colors[out++] = SLK_RGB(r,g,b);
-         colors[out++] = SLK_RGB(lr,lg,lb);
-      }
-      return out;
-   }
-
-   if(index<0||index>map_index)
+   if(index<0||index>=(int)(sizeof(slk_small_palettes)/sizeof(slk_small_palettes[0])))
       return 0;
+
    const SlkSmallPalette *p = &slk_small_palettes[index];
    int count = p->count;
    if(count>capacity)

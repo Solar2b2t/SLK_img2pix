@@ -155,6 +155,7 @@ typedef enum
    ENTRY_COLOR_RED,
    ENTRY_COLOR_GREEN,
    ENTRY_COLOR_BLUE,
+   ENTRY_COLOR_HEX,
    ENTRY_TINT_RED,
    ENTRY_TINT_GREEN,
    ENTRY_TINT_BLUE,
@@ -172,6 +173,7 @@ typedef enum
    ENTRY_CLEANUP_STRENGTH,
    ENTRY_MAP_COLS,
    ENTRY_MAP_ROWS,
+   ENTRY_MAPART_ALPHA,
 }Entry_id;
 
 typedef enum
@@ -199,9 +201,20 @@ static SlkCanvas *gui_canvas;
 
 static HLH_gui_group *gui_groups_left[6];
 
-static HLH_gui_checkbutton *gui_mapart_checks[9];
+#define GUI_MAPART_CHECK_COUNT 6
+static HLH_gui_checkbutton *gui_mapart_checks[GUI_MAPART_CHECK_COUNT];
+static const uint32_t gui_mapart_check_bits[GUI_MAPART_CHECK_COUNT] = {
+   SLK_MAPART_GRID_SUBCHUNK,
+   SLK_MAPART_GRID_CHUNK,
+   SLK_MAPART_GRID_MAP,
+   SLK_MAPART_HIGHLIGHT,
+   SLK_MAPART_REFERENCE_ALPHA,
+   SLK_MAPART_COMPARE,
+};
 static HLH_gui_label *gui_label_mapart_coords;
 static HLH_gui_label *gui_label_mapart_color;
+static HLH_gui_label *gui_label_reference_opacity;
+static HLH_gui_group *gui_group_reference_opacity;
 
 static Image32 *gui_input = NULL;
 //static Image32 *gui_output = NULL;
@@ -276,6 +289,7 @@ static struct
    HLH_gui_entry *entry_color_red;
    HLH_gui_entry *entry_color_green;
    HLH_gui_entry *entry_color_blue;
+   HLH_gui_entry *entry_color_hex;
    HLH_gui_entry *entry_tint_red;
    HLH_gui_entry *entry_tint_green;
    HLH_gui_entry *entry_tint_blue;
@@ -288,6 +302,7 @@ static struct
    HLH_gui_entry *entry_cleanup_strength;
    HLH_gui_entry *entry_map_cols;
    HLH_gui_entry *entry_map_rows;
+   HLH_gui_entry *entry_mapart_alpha;
 
    HLH_gui_entry *entry_theme_bg;
    HLH_gui_entry *entry_theme_border;
@@ -361,17 +376,62 @@ static SLK_dither_config dither_config = {.alpha_threshold = 128, .color_dist = 
 static uint8_t tint_red = 255;
 static uint8_t tint_green = 255;
 static uint8_t tint_blue = 255;
-static char gui_input_dir[1024] = {0};
 
 //cached
 static Image64 *cache_sample;
 static Image64 *cache_sharp;
 static Image64 *cache_tint;
+
+//Theme presets. The first four are the custom themes from the previous
+//stable build; Eclipse is the default dark theme (same palette as Dark)
+//and the remaining entries are new cohesive custom themes.
+#define SLK_THEME_RGB(r,g,b) (0xff000000u|(uint32_t)(r)|((uint32_t)(g)<<8)|((uint32_t)(b)<<16))
+typedef struct
+{
+   const char *name;
+   uint32_t bg;
+   uint32_t border;
+   uint32_t bevel_dark;
+   uint32_t bevel_light;
+   uint32_t text;
+   uint32_t accent;
+}SlkThemePreset;
+
+static const SlkThemePreset slk_theme_presets[] = {
+   {"Default",       SLK_THEME_RGB(90,90,90),    SLK_THEME_RGB(0,0,0),       SLK_THEME_RGB(50,50,50),    SLK_THEME_RGB(200,200,200), SLK_THEME_RGB(0,0,0),       SLK_THEME_RGB(200,200,200)},
+   {"Solar",         SLK_THEME_RGB(216,216,216), SLK_THEME_RGB(0,0,0),       SLK_THEME_RGB(160,160,160), SLK_THEME_RGB(245,245,245), SLK_THEME_RGB(0,0,0),       SLK_THEME_RGB(160,160,160)},
+   {"Eclipse",       SLK_THEME_RGB(43,43,43),    SLK_THEME_RGB(0,0,0),       SLK_THEME_RGB(26,26,26),    SLK_THEME_RGB(71,71,71),    SLK_THEME_RGB(224,224,224), SLK_THEME_RGB(71,71,71)},
+   {"Blood Moon",    SLK_THEME_RGB(24,12,18),    SLK_THEME_RGB(0,0,0),       SLK_THEME_RGB(14,6,10),     SLK_THEME_RGB(70,24,34),    SLK_THEME_RGB(236,224,228), SLK_THEME_RGB(200,24,48)},
+   {"Cherry Blossom",SLK_THEME_RGB(255,235,243), SLK_THEME_RGB(120,62,82),   SLK_THEME_RGB(238,190,207), SLK_THEME_RGB(255,250,252), SLK_THEME_RGB(72,36,50),    SLK_THEME_RGB(233,120,160)},
+   {"Midnight",      SLK_THEME_RGB(18,24,40),    SLK_THEME_RGB(0,0,0),       SLK_THEME_RGB(10,14,26),    SLK_THEME_RGB(54,80,130),   SLK_THEME_RGB(220,232,255), SLK_THEME_RGB(90,150,240)},
+   {"Forest",        SLK_THEME_RGB(24,36,28),    SLK_THEME_RGB(0,0,0),       SLK_THEME_RGB(14,22,16),    SLK_THEME_RGB(54,92,64),    SLK_THEME_RGB(220,236,224), SLK_THEME_RGB(96,190,120)},
+   {"Amber",         SLK_THEME_RGB(38,28,18),    SLK_THEME_RGB(0,0,0),       SLK_THEME_RGB(24,16,8),     SLK_THEME_RGB(86,62,32),    SLK_THEME_RGB(244,228,200), SLK_THEME_RGB(224,150,40)},
+};
+#define SLK_THEME_PRESET_COUNT ((int)(sizeof(slk_theme_presets)/sizeof(slk_theme_presets[0])))
+
+static int slk_theme_preset_index(const char *name)
+{
+   for(int i = 0;i<SLK_THEME_PRESET_COUNT;i++)
+      if(strcmp(slk_theme_presets[i].name,name)==0)
+         return i;
+   return 0;
+}
+
+static void slk_theme_apply_preset(int index)
+{
+   if(index<0||index>=SLK_THEME_PRESET_COUNT)
+      return;
+   const SlkThemePreset *preset = &slk_theme_presets[index];
+   HLH_gui_theme_current.bg = preset->bg;
+   HLH_gui_theme_current.border = preset->border;
+   HLH_gui_theme_current.bevel_dark = preset->bevel_dark;
+   HLH_gui_theme_current.bevel_light = preset->bevel_light;
+   HLH_gui_theme_current.text = preset->text;
+}
 //-------------------------------------
 
 //Function prototypes
 static int64_t main_window_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp);
-static void gui_set_input_dir(const char *path);
 static int64_t batch_window_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp);
 static int64_t script_window_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp);
 static int64_t rb_radiobutton_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp);
@@ -391,8 +451,12 @@ static int64_t mapart_button_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di
 static int64_t mapart_origin_entry_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp);
 static void mapart_cursor_callback(void *user, const SlkMapartSample *sample, bool inside);
 static void mapart_view_callback(void *user, const SlkViewportRecord *record);
-static uint32_t mapart_check_bit(int id);
 static void mapart_refresh_widgets(void);
+static void gui_update_reference_alpha_visibility(void);
+static void gui_set_source_dir(HLH_string *dir, const char *full_path);
+static void gui_refresh_settings_widgets(void);
+static void gui_refresh_entries(void);
+static void gui_sync_grid_from_size(void);
 //Formats an HLH_gui_theme color as a 6-digit hex string (alpha dropped -
 //theme colors are always fully opaque). 'out' must have room for 7 bytes.
 static void gui_theme_to_hex(uint32_t color, char *out)
@@ -444,38 +508,31 @@ static void gui_theme_refresh_entries(void)
 
 static int64_t button_theme_preset_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp)
 {
+   if(e->usr>=(uint64_t)SLK_THEME_PRESET_COUNT)
+      return 0;
+   const SlkThemePreset *preset = &slk_theme_presets[e->usr];
+
+   //Draw each preset button with its own primary background and accent,
+   //instead of the currently active theme, so the list previews the palette.
+   if(msg==HLH_GUI_MSG_DRAW)
+   {
+      HLH_gui_button *b = (HLH_gui_button *)e;
+      int scale = HLH_gui_get_scale();
+      HLH_gui_rect bounds = e->bounds;
+      uint32_t outline = b->state?preset->accent:preset->border;
+
+      HLH_gui_draw_rectangle_fill(e,bounds,preset->bg);
+      HLH_gui_draw_rectangle(e,bounds,outline);
+      //Accent stripe along the bottom edge.
+      HLH_gui_draw_rectangle_fill(e,HLH_gui_rect_make(bounds.min[0]+scale,bounds.max[1]-3*scale,bounds.max[0]-scale,bounds.max[1]-scale),preset->accent);
+      HLH_gui_draw_string(e,bounds,b->text,b->text_len,preset->text,1);
+      return 1;
+   }
+
    if(msg==HLH_GUI_MSG_CLICK)
    {
-      //usr: 0 = default (original look), 1 = dark, 2 = light, 3 = pink
-      if(e->usr==0)
-      {
-         HLH_gui_theme_set_default();
-      }
-      else if(e->usr==1)
-      {
-         HLH_gui_theme_current.bg = 0xff2b2b2b;
-         HLH_gui_theme_current.border = 0xff000000;
-         HLH_gui_theme_current.bevel_dark = 0xff1a1a1a;
-         HLH_gui_theme_current.bevel_light = 0xff474747;
-         HLH_gui_theme_current.text = 0xffe0e0e0;
-      }
-      else if(e->usr==2)
-      {
-         HLH_gui_theme_current.bg = 0xffd8d8d8;
-         HLH_gui_theme_current.border = 0xff000000;
-         HLH_gui_theme_current.bevel_dark = 0xffa0a0a0;
-         HLH_gui_theme_current.bevel_light = 0xfff5f5f5;
-         HLH_gui_theme_current.text = 0xff000000;
-      }
-      else if(e->usr==3)
-      {
-         HLH_gui_theme_current.bg = 0xff9933ff;
-         HLH_gui_theme_current.border = 0xffcc33aa;
-         HLH_gui_theme_current.bevel_dark = 0xff9900cc;
-         HLH_gui_theme_current.bevel_light = 0xffff99ff;
-         HLH_gui_theme_current.text = 0xff000000;
-      }
-
+      slk_theme_apply_preset((int)e->usr);
+      gui_settings.theme_preset = (int)e->usr;
       gui_theme_refresh_entries();
       HLH_gui_element_layout(&e->window->e,e->window->e.bounds);
       HLH_gui_element_redraw(&e->window->e);
@@ -530,7 +587,6 @@ void gui_construct(void)
    {
       "Batch",
       "Run script...",
-      "File watch",
    };
 
    HLH_gui_element *menus[3];
@@ -903,6 +959,9 @@ void gui_construct(void)
       HLH_gui_menubar_create(&gui_groups_left[2]->e,(HLH_gui_flags){.layout = HLH_GUI_LAYOUT_HORIZONTAL},
                              (HLH_gui_flags){},bar_palette_builtin,
                              (HLH_gui_element **)&group_palette_builtin,1,NULL);
+      int default_palette = slk_palette_builtin_default();
+      if(default_palette>=0&&default_palette<builtin_count&&gui.palette_builtin[default_palette]!=NULL)
+         HLH_gui_radiobutton_set(gui.palette_builtin[default_palette],0,0);
 
       //Palette buttons
       HLH_gui_group *group_pal = HLH_gui_group_create(&gui_groups_left[2]->e,
@@ -945,6 +1004,11 @@ void gui_construct(void)
       SLIDER(&gui_groups_left[2]->e,color_green,COLOR_GREEN);
       HLH_gui_label_create(&gui_groups_left[2]->e,(HLH_gui_flags){.fill_x = true},"Blue");
       SLIDER(&gui_groups_left[2]->e,color_blue,COLOR_BLUE);
+
+      HLH_gui_label_create(&gui_groups_left[2]->e,(HLH_gui_flags){.fill_x = true},"Hex color (RRGGBB)");
+      gui.entry_color_hex = HLH_gui_entry_create(&gui_groups_left[2]->e,(HLH_gui_flags){.fill_x = true},8);
+      gui.entry_color_hex->e.usr = ENTRY_COLOR_HEX;
+      gui.entry_color_hex->e.msg_usr = entry_msg;
 
       HLH_gui_label_create(&gui_groups_left[2]->e,(HLH_gui_flags){.fill_x = true},"Color count");
       SLIDER(&gui_groups_left[2]->e,color_count,COLOR_COUNT);
@@ -1007,21 +1071,15 @@ void gui_construct(void)
       gui_groups_left[4] = HLH_gui_group_create(&group_left->e,(HLH_gui_flags)
                               {.fill_x = true, .fill_y = true, .layout = HLH_GUI_LAYOUT_VERTICAL});
 
-      HLH_gui_label_create(&gui_groups_left[4]->e,(HLH_gui_flags){.fill_x = true},"Presets");
+      HLH_gui_label_create(&gui_groups_left[4]->e,(HLH_gui_flags){.fill_x = true},"Theme presets");
       HLH_gui_group *group_theme_presets = HLH_gui_group_create(&gui_groups_left[4]->e,
-                                              (HLH_gui_flags){.fill_x = true, .layout = HLH_GUI_LAYOUT_HORIZONTAL});
-      HLH_gui_button *btn_theme_default = HLH_gui_button_create(&group_theme_presets->e,(HLH_gui_flags){},"Default",NULL);
-      btn_theme_default->e.usr = 0;
-      btn_theme_default->e.msg_usr = button_theme_preset_msg;
-      HLH_gui_button *btn_theme_dark = HLH_gui_button_create(&group_theme_presets->e,(HLH_gui_flags){},"Dark",NULL);
-      btn_theme_dark->e.usr = 1;
-      btn_theme_dark->e.msg_usr = button_theme_preset_msg;
-      HLH_gui_button *btn_theme_light = HLH_gui_button_create(&group_theme_presets->e,(HLH_gui_flags){},"Light",NULL);
-      btn_theme_light->e.usr = 2;
-      btn_theme_light->e.msg_usr = button_theme_preset_msg;
-      HLH_gui_button *btn_theme_pink = HLH_gui_button_create(&group_theme_presets->e,(HLH_gui_flags){},"Pink",NULL);
-      btn_theme_pink->e.usr = 3;
-      btn_theme_pink->e.msg_usr = button_theme_preset_msg;
+                                              (HLH_gui_flags){.fill_x = true, .layout = HLH_GUI_LAYOUT_WRAP, .center_x = true});
+      for(int i = 0;i<SLK_THEME_PRESET_COUNT;i++)
+      {
+         HLH_gui_button *btn = HLH_gui_button_create(&group_theme_presets->e,(HLH_gui_flags){},slk_theme_presets[i].name,NULL);
+         btn->e.usr = (uint64_t)i;
+         btn->e.msg_usr = button_theme_preset_msg;
+      }
 
       HLH_gui_label_create(&gui_groups_left[4]->e,(HLH_gui_flags){},"                                ");
       HLH_gui_separator_create(&gui_groups_left[4]->e,(HLH_gui_flags){.fill_x = true},0);
@@ -1030,27 +1088,27 @@ void gui_construct(void)
       HLH_gui_label_create(&gui_groups_left[4]->e,(HLH_gui_flags){.fill_x = true},"Custom colors (hex RRGGBB)");
 
       HLH_gui_label_create(&gui_groups_left[4]->e,(HLH_gui_flags){.fill_x = true},"Background");
-      gui.entry_theme_bg = HLH_gui_entry_create(&gui_groups_left[4]->e,(HLH_gui_flags){.fill_x = true},6);
+      gui.entry_theme_bg = HLH_gui_entry_create(&gui_groups_left[4]->e,(HLH_gui_flags){.fill_x = true},8);
       gui.entry_theme_bg->e.usr = ENTRY_THEME_BG;
       gui.entry_theme_bg->e.msg_usr = entry_msg;
 
       HLH_gui_label_create(&gui_groups_left[4]->e,(HLH_gui_flags){.fill_x = true},"Border/shadow");
-      gui.entry_theme_border = HLH_gui_entry_create(&gui_groups_left[4]->e,(HLH_gui_flags){.fill_x = true},6);
+      gui.entry_theme_border = HLH_gui_entry_create(&gui_groups_left[4]->e,(HLH_gui_flags){.fill_x = true},8);
       gui.entry_theme_border->e.usr = ENTRY_THEME_BORDER;
       gui.entry_theme_border->e.msg_usr = entry_msg;
 
       HLH_gui_label_create(&gui_groups_left[4]->e,(HLH_gui_flags){.fill_x = true},"Bevel (dark)");
-      gui.entry_theme_bevel_dark = HLH_gui_entry_create(&gui_groups_left[4]->e,(HLH_gui_flags){.fill_x = true},6);
+      gui.entry_theme_bevel_dark = HLH_gui_entry_create(&gui_groups_left[4]->e,(HLH_gui_flags){.fill_x = true},8);
       gui.entry_theme_bevel_dark->e.usr = ENTRY_THEME_BEVEL_DARK;
       gui.entry_theme_bevel_dark->e.msg_usr = entry_msg;
 
       HLH_gui_label_create(&gui_groups_left[4]->e,(HLH_gui_flags){.fill_x = true},"Bevel (light)");
-      gui.entry_theme_bevel_light = HLH_gui_entry_create(&gui_groups_left[4]->e,(HLH_gui_flags){.fill_x = true},6);
+      gui.entry_theme_bevel_light = HLH_gui_entry_create(&gui_groups_left[4]->e,(HLH_gui_flags){.fill_x = true},8);
       gui.entry_theme_bevel_light->e.usr = ENTRY_THEME_BEVEL_LIGHT;
       gui.entry_theme_bevel_light->e.msg_usr = entry_msg;
 
       HLH_gui_label_create(&gui_groups_left[4]->e,(HLH_gui_flags){.fill_x = true},"Text");
-      gui.entry_theme_text = HLH_gui_entry_create(&gui_groups_left[4]->e,(HLH_gui_flags){.fill_x = true},6);
+      gui.entry_theme_text = HLH_gui_entry_create(&gui_groups_left[4]->e,(HLH_gui_flags){.fill_x = true},8);
       gui.entry_theme_text->e.usr = ENTRY_THEME_TEXT;
       gui.entry_theme_text->e.msg_usr = entry_msg;
 
@@ -1064,32 +1122,37 @@ void gui_construct(void)
       gui_groups_left[5] = HLH_gui_group_create(&group_left->e,(HLH_gui_flags)
                               {.fill_x = true, .fill_y = true, .layout = HLH_GUI_LAYOUT_VERTICAL});
 
-      static const char *check_labels[9] = {
-         "Block grid",
+      //View tab is strictly for image-to-pixel preprocessing: the map-art
+      //"Block grid" and "Coordinates" debug overlays were removed.
+      static const char *check_labels[GUI_MAPART_CHECK_COUNT] = {
          "Sub-chunk grid (8)",
          "Chunk grid (16)",
          "Map grid (128)",
          "Sub-chunk highlight",
-         "Coordinates",
-         "Color picker",
          "Reference layer",
          "Compare source/output",
       };
-      for(int i = 0;i<9;i++)
+      for(int i = 0;i<GUI_MAPART_CHECK_COUNT;i++)
       {
          HLH_gui_checkbutton *ck = HLH_gui_checkbutton_create(&gui_groups_left[5]->e,
                                                              (HLH_gui_flags){.fill_x = true},check_labels[i],NULL);
-         ck->e.usr = (uint64_t)(CHECKBUTTON_MAPART_BLOCK+i);
+         ck->e.usr = (uint64_t)gui_mapart_check_bits[i];
          ck->e.msg_usr = mapart_checkbutton_msg;
          gui_mapart_checks[i] = ck;
       }
 
       HLH_gui_separator_create(&gui_groups_left[5]->e,(HLH_gui_flags){.fill_x = true},0);
-      HLH_gui_label_create(&gui_groups_left[5]->e,(HLH_gui_flags){.fill_x = true},"Reference opacity");
-      gui.slider_mapart_alpha = HLH_gui_slider_create(&gui_groups_left[5]->e,(HLH_gui_flags){.fill_x = true},0);
+      gui_label_reference_opacity = HLH_gui_label_create(&gui_groups_left[5]->e,(HLH_gui_flags){.fill_x = true},"Reference opacity");
+      gui_group_reference_opacity = HLH_gui_group_create(&gui_groups_left[5]->e,
+                                    (HLH_gui_flags){.fill_x = true,.layout = HLH_GUI_LAYOUT_HORIZONTAL});
+      gui.slider_mapart_alpha = HLH_gui_slider_create(&gui_group_reference_opacity->e,(HLH_gui_flags){.fill_x = true},0);
       HLH_gui_slider_set(gui.slider_mapart_alpha,0,100,1,1);
       gui.slider_mapart_alpha->e.usr = SLIDER_MAPART_ALPHA;
       gui.slider_mapart_alpha->e.msg_usr = mapart_slider_msg;
+      gui.entry_mapart_alpha = HLH_gui_entry_create(&gui_group_reference_opacity->e,(HLH_gui_flags){},5);
+      gui.entry_mapart_alpha->e.usr = ENTRY_MAPART_ALPHA;
+      gui.entry_mapart_alpha->e.msg_usr = entry_msg;
+      gui_update_reference_alpha_visibility();
 
       HLH_gui_button *fit = HLH_gui_button_create(&gui_groups_left[5]->e,(HLH_gui_flags){.fill_x = true},"Fit view",NULL);
       fit->e.msg_usr = mapart_button_msg;
@@ -1303,10 +1366,13 @@ static void gui_set_input_path(const char *path)
       uint32_t *data = HLH_gui_image_load(f,&width,&height);
       if(data!=NULL&&width>0&&height>0)
       {
-         img = malloc(sizeof(*img)+sizeof(*img->data)*width*height);
-         img->width = width;
-         img->height = height;
-         memcpy(img->data,data,sizeof(*img->data)*width*height);
+         img = malloc(sizeof(*img)+sizeof(*img->data)*(size_t)width*(size_t)height);
+         if(img!=NULL)
+         {
+            img->width = width;
+            img->height = height;
+            memcpy(img->data,data,sizeof(*img->data)*(size_t)width*(size_t)height);
+         }
       }
       HLH_gui_image_free(data);
       fclose(f);
@@ -1324,8 +1390,8 @@ static void gui_set_input_path(const char *path)
       gui_input = NULL;
    }
    gui_input = img;
+   gui_set_source_dir(&gui_settings.path_image_dir,path);
 
-   gui_set_input_dir(path);
    gui_process(0);
 }
 
@@ -1375,33 +1441,50 @@ static HLH_string gui_dialog_default_location(void)
    return HLH_string_from_cstring(folder);
 }
 
-static void gui_set_input_dir(const char *path)
+//Record the directory containing a loaded file so save dialogs can default
+//back to the source location instead of the user's home directory.
+static void gui_set_source_dir(HLH_string *dir, const char *full_path)
 {
-   gui_input_dir[0] = '\0';
-   if(path==NULL||path[0]=='\0')
+   if(dir==NULL||full_path==NULL)
       return;
 
-   const char *slash = NULL;
-   for(const char *p = path;*p!='\0';p++)
-   {
-      if(*p=='/'||*p=='\\')
-         slash = p;
-   }
-   if(slash==NULL)
-      return;
-
-   size_t len = (size_t)(slash-path);
-   if(len>=sizeof(gui_input_dir))
-      len = sizeof(gui_input_dir)-1;
-   memcpy(gui_input_dir,path,len);
-   gui_input_dir[len] = '\0';
+   HLH_string directory = HLH_path_directory(HLH_string_from_cstring(full_path));
+   HLH_string_delete(dir);
+   if(directory.size>0)
+      *dir = HLH_string_clone(directory);
+   else
+      *dir = HLH_string_lit("");
 }
 
-static HLH_string gui_dialog_input_location(void)
+//Build the default save-dialog location from a recorded source directory,
+//the previous output filename (if any), and the source filename (fallback).
+//Adds a default extension when the chosen name has none.
+static void gui_save_location(char *out, size_t out_size, HLH_string dir,
+                              HLH_string filename, HLH_string fallback,
+                              const char *fallback_ext)
 {
-   if(gui_input_dir[0]!='\0')
-      return HLH_string_from_cstring(gui_input_dir);
-   return gui_dialog_default_location();
+   if(out==NULL||out_size==0)
+      return;
+
+   HLH_string name = filename.size>0?filename:fallback;
+   if(name.size==0)
+      name = HLH_string_lit("output");
+
+   int has_ext = 0;
+   for(int i = (int)name.size-1;i>=0&&name.str[i]!='/'&&name.str[i]!='\\';i--)
+   {
+      if(name.str[i]=='.')
+      {
+         has_ext = 1;
+         break;
+      }
+   }
+
+   if(dir.size>0)
+      snprintf(out,out_size,"%.*s/%.*s%s",(int)dir.size,dir.str,(int)name.size,name.str,
+               has_ext?"":fallback_ext);
+   else
+      snprintf(out,out_size,"%.*s%s",(int)name.size,name.str,has_ext?"":fallback_ext);
 }
 
 static int64_t menu_load_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp)
@@ -1450,7 +1533,12 @@ static int64_t menu_save_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, vo
 
          HLH_gui_file_filter filters[] = {{"PNG", "png"}, {"TARGA", "tga"},
          {"QOI", "qoi"}, {"BMP", "bmp"}, {"pcx", "pcx"}};
-         HLH_gui_save_file_dialog(e->window, 0, 5, filters, gui_dialog_input_location());
+         char save_location[2048];
+         gui_save_location(save_location,sizeof(save_location),
+                           gui_settings.path_image_dir,gui_settings.path_image_output,
+                           gui_settings.path_image_input,".png");
+         HLH_string default_location = HLH_string_from_cstring(save_location);
+         HLH_gui_save_file_dialog(e->window, 0, 5, filters, default_location);
          gui.dialog_open = true;
 
 #if 0
@@ -1537,7 +1625,12 @@ static int64_t menu_save_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, vo
       else if(m->index==1)
       {
          HLH_gui_file_filter filters[] = {{"JSON", "json"}};
-         HLH_gui_save_file_dialog(e->window, 1, 1, filters, gui_dialog_input_location());
+         char save_location[2048];
+         gui_save_location(save_location,sizeof(save_location),
+                           gui_settings.path_preset_dir,gui_settings.path_preset_output,
+                           gui_settings.path_preset_input,".json");
+         HLH_string default_location = HLH_string_from_cstring(save_location);
+         HLH_gui_save_file_dialog(e->window, 1, 1, filters, default_location);
          gui.dialog_open = true;
 #if 0
          FILE *f = preset_save_select();
@@ -1596,7 +1689,12 @@ static int64_t menu_save_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, vo
       {
          HLH_gui_file_filter filters[] = {{"jasc-pal", "pal"}, {"hex", "hex"},
          {"gpl", "gpl"}};
-         HLH_gui_save_file_dialog(e->window, 2, 3, filters, gui_dialog_input_location());
+         char save_location[2048];
+         gui_save_location(save_location,sizeof(save_location),
+                           gui_settings.path_palette_dir,gui_settings.path_palette_output,
+                           gui_settings.path_palette_input,".gpl");
+         HLH_string default_location = HLH_string_from_cstring(save_location);
+         HLH_gui_save_file_dialog(e->window, 2, 3, filters, default_location);
          gui.dialog_open = true;
 #if 0
          char ext[512] = {0};
@@ -1616,6 +1714,84 @@ static int64_t menu_save_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, vo
 static int64_t menu_help_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp)
 {
    return 0;
+}
+
+//Update the selected palette colour's hex text field. Kept in one place so
+//palette selection, RGB sliders, hex entry and the colour picker all agree.
+static void gui_update_color_hex(void)
+{
+   if(gui.entry_color_hex==NULL)
+      return;
+   if(color_selected<0||color_selected>=dither_config.palette_colors)
+      color_selected = 0;
+   uint32_t c = dither_config.palette[color_selected];
+   char hex[8];
+   snprintf(hex,sizeof(hex),"%02x%02x%02x",
+            (unsigned)color32_r(c),(unsigned)color32_g(c),(unsigned)color32_b(c));
+   HLH_gui_entry_set(gui.entry_color_hex,hex);
+}
+
+static int gui_map_cols_for_size(int size)
+{
+   if(size<1)
+      size = 1;
+   //A map tile is 128 blocks; round up so a 200px image still reports 2
+   //columns while exact multiples stay exact.
+   int cols = (size+127)/128;
+   if(cols<1) cols = 1;
+   if(cols>32) cols = 32;
+   return cols;
+}
+
+//Width/height -> map grid. Called whenever an absolute size changes.
+static void gui_sync_grid_from_size(void)
+{
+   int cols = gui_map_cols_for_size(size_absolute_x);
+   int rows = gui_map_cols_for_size(size_absolute_y);
+   map_grid_cols = cols;
+   map_grid_rows = rows;
+
+   if(gui.slider_map_cols!=NULL)
+      HLH_gui_slider_set(gui.slider_map_cols,cols-1,31,0,1);
+   if(gui.slider_map_rows!=NULL)
+      HLH_gui_slider_set(gui.slider_map_rows,rows-1,31,0,1);
+   char buffer[16];
+   snprintf(buffer,sizeof(buffer),"%d",cols);
+   if(gui.entry_map_cols!=NULL)
+      HLH_gui_entry_set(gui.entry_map_cols,buffer);
+   snprintf(buffer,sizeof(buffer),"%d",rows);
+   if(gui.entry_map_rows!=NULL)
+      HLH_gui_entry_set(gui.entry_map_rows,buffer);
+}
+
+//Map grid -> width/height. Keeps both pairs of controls and the canvas in
+//sync without recursively firing the other pair's callbacks.
+static void gui_apply_map_grid_dimensions(void)
+{
+   int mw = 0;
+   int mh = 0;
+   if(!slk_map_grid_dimensions(map_grid_cols,map_grid_rows,&mw,&mh))
+      return;
+
+   scale_relative = 0;
+   size_absolute_x = mw;
+   size_absolute_y = mh;
+
+   if(gui.slider_width!=NULL)
+      HLH_gui_slider_set(gui.slider_width,size_absolute_x-1,SLK_MAX_SLIDER_DIM-1,0,1);
+   if(gui.slider_height!=NULL)
+      HLH_gui_slider_set(gui.slider_height,size_absolute_y-1,SLK_MAX_SLIDER_DIM-1,0,1);
+   if(gui.entry_width!=NULL)
+   {
+      char buffer[16];
+      snprintf(buffer,sizeof(buffer),"%d",size_absolute_x);
+      HLH_gui_entry_set(gui.entry_width,buffer);
+      snprintf(buffer,sizeof(buffer),"%d",size_absolute_y);
+      HLH_gui_entry_set(gui.entry_height,buffer);
+   }
+   if(gui.sample_scale_mode[0]!=NULL)
+      HLH_gui_radiobutton_set(gui.sample_scale_mode[0],1,1);
+   gui_process(0);
 }
 
 static int64_t slider_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp)
@@ -1650,6 +1826,7 @@ static int64_t slider_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void 
          size_absolute_x = s->value+1;
          snprintf(buffer,512,"%d",size_absolute_x);
          HLH_gui_entry_set(gui.entry_width,buffer);
+         gui_sync_grid_from_size();
          gui_process(0);
       }
       else if(s->e.usr==SLIDER_HEIGHT)
@@ -1657,6 +1834,7 @@ static int64_t slider_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void 
          size_absolute_y = s->value+1;
          snprintf(buffer,512,"%d",size_absolute_y);
          HLH_gui_entry_set(gui.entry_height,buffer);
+         gui_sync_grid_from_size();
          gui_process(0);
       }
       else if(s->e.usr==SLIDER_SCALE_X)
@@ -1733,18 +1911,7 @@ static int64_t slider_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void 
          HLH_gui_entry_set(gui.entry_map_cols,grid_buffer);
          snprintf(grid_buffer,sizeof(grid_buffer),"%d",map_grid_rows);
          HLH_gui_entry_set(gui.entry_map_rows,grid_buffer);
-         int mw = 0;
-         int mh = 0;
-         if(slk_map_grid_dimensions(map_grid_cols,map_grid_rows,&mw,&mh))
-         {
-            scale_relative = 0;
-            size_absolute_x = mw;
-            size_absolute_y = mh;
-            HLH_gui_slider_set(gui.slider_width,size_absolute_x-1,SLK_MAX_SLIDER_DIM-1,1,1);
-            HLH_gui_slider_set(gui.slider_height,size_absolute_y-1,SLK_MAX_SLIDER_DIM-1,1,1);
-            HLH_gui_radiobutton_set(gui.sample_scale_mode[0],1,1);
-            gui_process(0);
-         }
+         gui_apply_map_grid_dimensions();
       }
       else if(s->e.usr==SLIDER_TARGET_COLORS)
       {
@@ -1812,6 +1979,7 @@ static int64_t slider_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void 
 
          if(c!=dither_config.palette[color_selected])
          {
+            gui_update_color_hex();
             HLH_gui_element_redraw(&gui.group_palette->e);
             gui_process(3);
          }
@@ -1825,6 +1993,7 @@ static int64_t slider_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void 
 
          if(c!=dither_config.palette[color_selected])
          {
+            gui_update_color_hex();
             HLH_gui_element_redraw(&gui.group_palette->e);
             gui_process(3);
          }
@@ -1838,6 +2007,7 @@ static int64_t slider_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void 
 
          if(c!=dither_config.palette[color_selected])
          {
+            gui_update_color_hex();
             HLH_gui_element_redraw(&gui.group_palette->e);
             gui_process(3);
          }
@@ -1901,26 +2071,15 @@ static int64_t entry_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *
          scale_relative = 0;
          HLH_gui_slider_set(gui.slider_width,size_absolute_x>SLK_MAX_SLIDER_DIM?SLK_MAX_SLIDER_DIM-1:size_absolute_x-1,SLK_MAX_SLIDER_DIM-1,0,1);
          HLH_gui_slider_set(gui.slider_height,size_absolute_y>SLK_MAX_SLIDER_DIM?SLK_MAX_SLIDER_DIM-1:size_absolute_y-1,SLK_MAX_SLIDER_DIM-1,0,1);
-         map_grid_cols = size_absolute_x/128;
-         map_grid_rows = size_absolute_y/128;
-         if(map_grid_cols<1) map_grid_cols = 1;
-         if(map_grid_rows<1) map_grid_rows = 1;
-         if(map_grid_cols>SLK_MAX_MAP_GRID) map_grid_cols = SLK_MAX_MAP_GRID;
-         if(map_grid_rows>SLK_MAX_MAP_GRID) map_grid_rows = SLK_MAX_MAP_GRID;
-         HLH_gui_slider_set(gui.slider_map_cols,map_grid_cols-1,SLK_MAX_MAP_GRID-1,1,1);
-         HLH_gui_slider_set(gui.slider_map_rows,map_grid_rows-1,SLK_MAX_MAP_GRID-1,1,1);
          HLH_gui_radiobutton_set(gui.sample_scale_mode[0],1,1);
          char dimension_buffer[64];
-         snprintf(dimension_buffer,sizeof(dimension_buffer),"%d",map_grid_cols);
-         HLH_gui_entry_set(gui.entry_map_cols,dimension_buffer);
-         snprintf(dimension_buffer,sizeof(dimension_buffer),"%d",map_grid_rows);
-         HLH_gui_entry_set(gui.entry_map_rows,dimension_buffer);
          snprintf(dimension_buffer,sizeof(dimension_buffer),"%d",size_absolute_x);
          HLH_gui_entry_set(gui.entry_width,dimension_buffer);
-         snprintf(dimension_buffer,sizeof(dimension_buffer),"%d",size_absolute_y);
-         HLH_gui_entry_set(gui.entry_height,dimension_buffer);
-         gui_process(0);
-      }
+          snprintf(dimension_buffer,sizeof(dimension_buffer),"%d",size_absolute_y);
+          HLH_gui_entry_set(gui.entry_height,dimension_buffer);
+          gui_sync_grid_from_size();
+          gui_process(0);
+       }
       else if(entry->e.usr==ENTRY_SCALE_X)
       {
          int value = (int)strtol(entry->entry,NULL,10);
@@ -1975,20 +2134,47 @@ static int64_t entry_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *
          if(value>1.f) value = 1.f;
          HLH_gui_slider_set(gui.slider_cleanup_strength,(int)(value*100.f),100,1,1);
       }
-      else if(entry->e.usr==ENTRY_MAP_COLS)
-      {
-         int value = (int)strtol(entry->entry,NULL,10);
-         if(value<1) value = 1;
-         if(value>SLK_MAX_MAP_GRID) value = SLK_MAX_MAP_GRID;
-         HLH_gui_slider_set(gui.slider_map_cols,value-1,SLK_MAX_MAP_GRID-1,1,1);
-      }
-      else if(entry->e.usr==ENTRY_MAP_ROWS)
-      {
-         int value = (int)strtol(entry->entry,NULL,10);
-         if(value<1) value = 1;
-         if(value>SLK_MAX_MAP_GRID) value = SLK_MAX_MAP_GRID;
-         HLH_gui_slider_set(gui.slider_map_rows,value-1,SLK_MAX_MAP_GRID-1,1,1);
-      }
+       else if(entry->e.usr==ENTRY_MAP_COLS)
+       {
+          int value = (int)strtol(entry->entry,NULL,10);
+          if(value<1) value = 1;
+          if(value>32) value = 32;
+          map_grid_cols = value;
+          //Update the slider display without relying on its callback: if the
+          //typed value happens to equal the slider's current value,
+          //HLH_gui_slider_set() suppresses the callback and the grid/size
+          //sync would be skipped.
+          HLH_gui_slider_set(gui.slider_map_cols,value-1,31,0,1);
+          char dimension_buffer[16];
+          snprintf(dimension_buffer,sizeof(dimension_buffer),"%d",map_grid_cols);
+          HLH_gui_entry_set(gui.entry_map_cols,dimension_buffer);
+          gui_apply_map_grid_dimensions();
+       }
+       else if(entry->e.usr==ENTRY_MAP_ROWS)
+       {
+          int value = (int)strtol(entry->entry,NULL,10);
+          if(value<1) value = 1;
+          if(value>32) value = 32;
+          map_grid_rows = value;
+          HLH_gui_slider_set(gui.slider_map_rows,value-1,31,0,1);
+          char dimension_buffer[16];
+          snprintf(dimension_buffer,sizeof(dimension_buffer),"%d",map_grid_rows);
+          HLH_gui_entry_set(gui.entry_map_rows,dimension_buffer);
+          gui_apply_map_grid_dimensions();
+       }
+       else if(entry->e.usr==ENTRY_MAPART_ALPHA)
+       {
+          int value = (int)strtol(entry->entry,NULL,10);
+          if(value<0) value = 0;
+          if(value>100) value = 100;
+          gui_settings.mapart_reference_alpha = value;
+          if(gui_canvas!=NULL)
+             slk_canvas_set_reference_alpha(gui_canvas,(float)value/100.0f);
+          HLH_gui_slider_set(gui.slider_mapart_alpha,value,100,0,1);
+          char alpha_buffer[16];
+          snprintf(alpha_buffer,sizeof(alpha_buffer),"%d",value);
+          HLH_gui_entry_set(gui.entry_mapart_alpha,alpha_buffer);
+       }
       else if(entry->e.usr==ENTRY_TARGET_COLORS)
       {
          int value = (int)strtol(entry->entry,NULL,10);
@@ -2009,12 +2195,40 @@ static int64_t entry_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *
          int value = (int)strtol(entry->entry,NULL,10);
          HLH_gui_slider_set(gui.slider_color_green,value,255,1,1);
       }
-      else if(entry->e.usr==ENTRY_COLOR_BLUE)
-      {
-         int value = (int)strtol(entry->entry,NULL,10);
-         HLH_gui_slider_set(gui.slider_color_blue,value,255,1,1);
-      }
-      else if(entry->e.usr==ENTRY_TINT_RED)
+       else if(entry->e.usr==ENTRY_COLOR_BLUE)
+       {
+          int value = (int)strtol(entry->entry,NULL,10);
+          HLH_gui_slider_set(gui.slider_color_blue,value,255,1,1);
+       }
+       else if(entry->e.usr==ENTRY_COLOR_HEX)
+       {
+          uint32_t color;
+          if(gui_theme_from_hex(entry->entry,&color))
+          {
+             if(color_selected<0||color_selected>=dither_config.palette_colors)
+                color_selected = 0;
+             dither_config.palette[color_selected] = color;
+             HLH_gui_slider_set(gui.slider_color_red,color32_r(color),255,0,1);
+             HLH_gui_slider_set(gui.slider_color_green,color32_g(color),255,0,1);
+             HLH_gui_slider_set(gui.slider_color_blue,color32_b(color),255,0,1);
+             char rgb_buffer[16];
+             snprintf(rgb_buffer,sizeof(rgb_buffer),"%u",(unsigned)color32_r(color));
+             HLH_gui_entry_set(gui.entry_color_red,rgb_buffer);
+             snprintf(rgb_buffer,sizeof(rgb_buffer),"%u",(unsigned)color32_g(color));
+             HLH_gui_entry_set(gui.entry_color_green,rgb_buffer);
+             snprintf(rgb_buffer,sizeof(rgb_buffer),"%u",(unsigned)color32_b(color));
+             HLH_gui_entry_set(gui.entry_color_blue,rgb_buffer);
+             gui_update_color_hex();
+             HLH_gui_element_redraw(&gui.group_palette->e);
+             gui_process(3);
+          }
+          else
+          {
+             //Invalid input: restore the previous valid value.
+             gui_update_color_hex();
+          }
+       }
+       else if(entry->e.usr==ENTRY_TINT_RED)
       {
          int value = (int)strtol(entry->entry,NULL,10);
          HLH_gui_slider_set(gui.slider_tint_red,value,255,1,1);
@@ -2059,8 +2273,11 @@ static int64_t entry_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *
               entry->e.usr==ENTRY_THEME_TEXT)
       {
          uint32_t color;
-         if(gui_theme_from_hex(entry->entry,&color))
-         {
+          if(gui_theme_from_hex(entry->entry,&color))
+          {
+            //Manual colour edits make the theme custom rather than one of
+            //the built-in presets.
+            gui_settings.theme_preset = -1;
             if(entry->e.usr==ENTRY_THEME_BG)
                HLH_gui_theme_current.bg = color;
             else if(entry->e.usr==ENTRY_THEME_BORDER)
@@ -2098,9 +2315,9 @@ static int64_t button_add_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, v
       else if(button->e.usr==BUTTON_Y_OFF)
          HLH_gui_slider_set(gui.slider_y_off,(int)((y_offset+0.1f)*500.f),500,1,1);
       else if(button->e.usr==BUTTON_WIDTH)
-         HLH_gui_slider_set(gui.slider_width,size_absolute_x+8-1,SLK_MAX_SLIDER_DIM-1,1,1);
+         HLH_gui_slider_set(gui.slider_width,size_absolute_x+8-1,4095,1,1);
       else if(button->e.usr==BUTTON_HEIGHT)
-         HLH_gui_slider_set(gui.slider_height,size_absolute_y+8-1,SLK_MAX_SLIDER_DIM-1,1,1);
+         HLH_gui_slider_set(gui.slider_height,size_absolute_y+8-1,4095,1,1);
       else if(button->e.usr==BUTTON_SCALE_X)
          HLH_gui_slider_set(gui.slider_scale_x,size_relative_x+1-1,31,1,1);
       else if(button->e.usr==BUTTON_SCALE_Y)
@@ -2148,9 +2365,9 @@ static int64_t button_add_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, v
       else if(button->e.usr==BUTTON_CLEANUP_STRENGTH)
          HLH_gui_slider_set(gui.slider_cleanup_strength,(int)((cleanup_strength+0.1f)*100.f),100,1,1);
       else if(button->e.usr==BUTTON_MAP_COLS)
-         HLH_gui_slider_set(gui.slider_map_cols,map_grid_cols+1-1,SLK_MAX_MAP_GRID-1,1,1);
+         HLH_gui_slider_set(gui.slider_map_cols,map_grid_cols+1-1,31,1,1);
       else if(button->e.usr==BUTTON_MAP_ROWS)
-         HLH_gui_slider_set(gui.slider_map_rows,map_grid_rows+1-1,SLK_MAX_MAP_GRID-1,1,1);
+         HLH_gui_slider_set(gui.slider_map_rows,map_grid_rows+1-1,31,1,1);
    }
 
    return 0;
@@ -2168,9 +2385,9 @@ static int64_t button_sub_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, v
       else if(button->e.usr==BUTTON_Y_OFF)
          HLH_gui_slider_set(gui.slider_y_off,(int)((y_offset-0.1f)*500.f),500,1,1);
       else if(button->e.usr==BUTTON_WIDTH)
-         HLH_gui_slider_set(gui.slider_width,size_absolute_x-8-1,SLK_MAX_SLIDER_DIM-1,1,1);
+         HLH_gui_slider_set(gui.slider_width,size_absolute_x-8-1,4095,1,1);
       else if(button->e.usr==BUTTON_HEIGHT)
-         HLH_gui_slider_set(gui.slider_height,size_absolute_y-8-1,SLK_MAX_SLIDER_DIM-1,1,1);
+         HLH_gui_slider_set(gui.slider_height,size_absolute_y-8-1,4095,1,1);
       else if(button->e.usr==BUTTON_SCALE_X)
          HLH_gui_slider_set(gui.slider_scale_x,size_relative_x-1-1,31,1,1);
       else if(button->e.usr==BUTTON_SCALE_Y)
@@ -2218,9 +2435,9 @@ static int64_t button_sub_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, v
       else if(button->e.usr==BUTTON_CLEANUP_STRENGTH)
          HLH_gui_slider_set(gui.slider_cleanup_strength,(int)((cleanup_strength-0.1f)*100.f),100,1,1);
       else if(button->e.usr==BUTTON_MAP_COLS)
-         HLH_gui_slider_set(gui.slider_map_cols,map_grid_cols-1-1,SLK_MAX_MAP_GRID-1,1,1);
+         HLH_gui_slider_set(gui.slider_map_cols,map_grid_cols-1-1,31,1,1);
       else if(button->e.usr==BUTTON_MAP_ROWS)
-         HLH_gui_slider_set(gui.slider_map_rows,map_grid_rows-1-1,SLK_MAX_MAP_GRID-1,1,1);
+         HLH_gui_slider_set(gui.slider_map_rows,map_grid_rows-1-1,31,1,1);
    }
 
    return 0;
@@ -2249,44 +2466,44 @@ static int64_t checkbutton_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, 
    return 0;
 }
 
-static uint32_t mapart_check_bit(int id)
+static void gui_set_mapart_bit(uint32_t bit, int enabled)
 {
-   static const uint32_t bits[9] = {
-      SLK_MAPART_GRID_BLOCK,
-      SLK_MAPART_GRID_SUBCHUNK,
-      SLK_MAPART_GRID_CHUNK,
-      SLK_MAPART_GRID_MAP,
-      SLK_MAPART_HIGHLIGHT,
-      SLK_MAPART_COORDS,
-      SLK_MAPART_COLOR_PICKER,
-      SLK_MAPART_REFERENCE_ALPHA,
-      SLK_MAPART_COMPARE,
-   };
-   int index = id-CHECKBUTTON_MAPART_BLOCK;
-   if(index<0||index>=9)
-      return 0;
-   return bits[index];
+   if(bit==0)
+      return;
+
+   uint32_t mask = gui_settings.mapart_mask;
+   if(enabled)
+      mask |= bit;
+   else
+      mask &= ~bit;
+   gui_settings.mapart_mask = mask;
+
+   slk_canvas_set_mapart_mask(gui_canvas,mask);
+   if(bit==SLK_MAPART_COMPARE)
+      slk_canvas_set_compare(gui_canvas,(mask&SLK_MAPART_COMPARE)!=0);
+
+   for(int i = 0;i<GUI_MAPART_CHECK_COUNT;i++)
+   {
+      if(gui_mapart_check_bits[i]==bit&&gui_mapart_checks[i]!=NULL)
+         HLH_gui_checkbutton_set(gui_mapart_checks[i],(mask&bit)!=0,0,1);
+   }
+
+   if(bit==SLK_MAPART_REFERENCE_ALPHA)
+   {
+      gui_update_reference_alpha_visibility();
+      if(gui_label_reference_opacity!=NULL&&gui_label_reference_opacity->e.window!=NULL)
+      {
+         HLH_gui_element_layout(&gui_label_reference_opacity->e.window->e,
+                                gui_label_reference_opacity->e.window->e.bounds);
+         HLH_gui_element_redraw(&gui_label_reference_opacity->e.window->e);
+      }
+   }
 }
 
 static int64_t mapart_checkbutton_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp)
 {
    if(msg==HLH_GUI_MSG_CLICK)
-   {
-      uint32_t bit = mapart_check_bit((int)e->usr);
-      if(bit==0)
-         return 0;
-
-      uint32_t mask = gui_settings.mapart_mask;
-      if(di)
-         mask |= bit;
-      else
-         mask &= ~bit;
-      gui_settings.mapart_mask = mask;
-
-      slk_canvas_set_mapart_mask(gui_canvas,mask);
-      if(bit==SLK_MAPART_COMPARE)
-         slk_canvas_set_compare(gui_canvas,(mask&SLK_MAPART_COMPARE)!=0);
-   }
+      gui_set_mapart_bit((uint32_t)e->usr,di!=0);
 
    return 0;
 }
@@ -2299,10 +2516,17 @@ static int64_t mapart_slider_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di
       gui_settings.mapart_reference_alpha = s->value;
       if(gui_canvas!=NULL)
          slk_canvas_set_reference_alpha(gui_canvas,(float)s->value/100.0f);
+      if(gui.entry_mapart_alpha!=NULL)
+      {
+         char buffer[16];
+         snprintf(buffer,sizeof(buffer),"%d",s->value);
+         HLH_gui_entry_set(gui.entry_mapart_alpha,buffer);
+      }
    }
 
    return 0;
 }
+
 
 static int64_t mapart_button_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp)
 {
@@ -2377,17 +2601,34 @@ static void mapart_view_callback(void *user, const SlkViewportRecord *record)
       gui_settings.viewport = *record;
 }
 
+static void gui_update_reference_alpha_visibility(void)
+{
+   if(gui_label_reference_opacity==NULL||gui_group_reference_opacity==NULL)
+      return;
+
+   int visible = (gui_settings.mapart_mask&SLK_MAPART_REFERENCE_ALPHA)!=0;
+   HLH_gui_element_invisible(&gui_label_reference_opacity->e,!visible);
+   HLH_gui_element_invisible(&gui_group_reference_opacity->e,!visible);
+}
+
 static void mapart_refresh_widgets(void)
 {
-   for(int i = 0;i<9;i++)
+   for(int i = 0;i<GUI_MAPART_CHECK_COUNT;i++)
    {
       if(gui_mapart_checks[i]==NULL)
          continue;
-      uint32_t bit = mapart_check_bit(CHECKBUTTON_MAPART_BLOCK+i);
-      HLH_gui_checkbutton_set(gui_mapart_checks[i],(gui_settings.mapart_mask&bit)!=0,0,0);
+      uint32_t bit = gui_mapart_check_bits[i];
+      HLH_gui_checkbutton_set(gui_mapart_checks[i],(gui_settings.mapart_mask&bit)!=0,0,1);
    }
    if(gui.slider_mapart_alpha!=NULL)
-      HLH_gui_slider_set(gui.slider_mapart_alpha,gui_settings.mapart_reference_alpha,100,1,1);
+      HLH_gui_slider_set(gui.slider_mapart_alpha,gui_settings.mapart_reference_alpha,100,0,1);
+   if(gui.entry_mapart_alpha!=NULL)
+   {
+      char buffer[16];
+      snprintf(buffer,sizeof(buffer),"%d",gui_settings.mapart_reference_alpha);
+      HLH_gui_entry_set(gui.entry_mapart_alpha,buffer);
+   }
+   gui_update_reference_alpha_visibility();
 }
 
 static int64_t radiobutton_dither_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp)
@@ -2546,6 +2787,7 @@ static int64_t radiobutton_palette_msg(HLH_gui_element *e, HLH_gui_msg msg, int6
          HLH_gui_slider_set(gui.slider_color_red,color32_r(c),255,1,1);
          HLH_gui_slider_set(gui.slider_color_green,color32_g(c),255,1,1);
          HLH_gui_slider_set(gui.slider_color_blue,color32_b(c),255,1,1);
+         gui_update_color_hex();
       }
    }
 
@@ -2581,9 +2823,18 @@ static void gui_cleanup_output(SLK_img8and32 *out, const Image64 *source)
 
 static void gui_process(int from)
 {
-   if(gui_input==NULL||block_process)
+   if(block_process)
       return;
-   if(gui_output!=NULL)
+
+   if(gui_input==NULL)
+   {
+      //No source image: make sure a stale output texture cannot keep the
+      //canvas in a half-valid state.
+      slk_canvas_clear_output(gui_canvas);
+      return;
+   }
+
+   if(gui_output!=NULL||gui_output32!=NULL)
    {
       free(gui_output);
       free(gui_output32);
@@ -2600,6 +2851,11 @@ static void gui_process(int from)
       }
 
       Image64 *img = image32to64(gui_input);
+      if(img==NULL)
+      {
+         slk_canvas_clear_output(gui_canvas);
+         return;
+      }
       image64_blur(img,blur_amount);
 
       int width = 0;
@@ -2617,6 +2873,11 @@ static void gui_process(int from)
       slk_image_dimensions_clamp(&width,&height);
       cache_sample = image64_sample(img,width,height,sample_mode,x_offset,y_offset);
       free(img);
+      if(cache_sample==NULL)
+      {
+         slk_canvas_clear_output(gui_canvas);
+         return;
+      }
    }
 
    if(from<=1||cache_sharp==NULL)
@@ -2628,7 +2889,11 @@ static void gui_process(int from)
       }
 
       cache_sharp = image64_dup(cache_sample);
-
+      if(cache_sharp==NULL)
+      {
+         slk_canvas_clear_output(gui_canvas);
+         return;
+      }
       image64_sharpen(cache_sharp,sharp_amount);
    }
 
@@ -2641,31 +2906,42 @@ static void gui_process(int from)
       }
 
       cache_tint = image64_dup(cache_sharp);
+      if(cache_tint==NULL)
+      {
+         slk_canvas_clear_output(gui_canvas);
+         return;
+      }
       image64_hscb(cache_tint,hue,saturation,contrast,brightness);
       image64_gamma(cache_tint,gamma);
       image64_tint(cache_tint,tint_red,tint_green,tint_blue);
    }
 
    Image64 *dither_input = image64_dup(cache_tint);
+   if(dither_input==NULL)
+   {
+      slk_canvas_clear_output(gui_canvas);
+      return;
+   }
    SLK_img8and32 output = image64_dither(dither_input, &dither_config);
+   free(dither_input);
    gui_output = output.img8;
    gui_output32 = output.img32;
-   //gui_output = image64_dither(dither_input,&dither_config);
+
    if(gui_output!=NULL&&gui_output32!=NULL)
    {
       SLK_img8and32 cleanup_output = {gui_output,gui_output32};
       gui_cleanup_output(&cleanup_output,cache_tint);
-   }
-   free(dither_input);
-
-   if(gui_output!=NULL&&gui_output32!=NULL)
-   {
       slk_canvas_set_output(gui_canvas,gui_output32->data,
                             gui_output->data,dither_config.palette,dither_config.palette_colors,
                             gui_output32->width,gui_output32->height);
    }
    else
    {
+      //Partial allocation: release whichever half succeeded.
+      free(gui_output);
+      free(gui_output32);
+      gui_output = NULL;
+      gui_output32 = NULL;
       slk_canvas_clear_output(gui_canvas);
    }
 }
@@ -2688,12 +2964,8 @@ void gui_load_preset(FILE *f)
       size_absolute_x = (int)HLH_json_get_object_integer(&root->root,HLH_string_lit("size_absolute_x"),64);
       size_absolute_y = (int)HLH_json_get_object_integer(&root->root,HLH_string_lit("size_absolute_y"),64);
       slk_image_dimensions_clamp(&size_absolute_x,&size_absolute_y);
-      map_grid_cols = size_absolute_x/128;
-      map_grid_rows = size_absolute_y/128;
-      if(map_grid_cols<1) map_grid_cols = 1;
-      if(map_grid_rows<1) map_grid_rows = 1;
-      if(map_grid_cols>SLK_MAX_MAP_GRID) map_grid_cols = SLK_MAX_MAP_GRID;
-      if(map_grid_rows>SLK_MAX_MAP_GRID) map_grid_rows = SLK_MAX_MAP_GRID;
+      map_grid_cols = gui_map_cols_for_size(size_absolute_x);
+      map_grid_rows = gui_map_cols_for_size(size_absolute_y);
       sharp_amount = (float)HLH_json_get_object_real(&root->root,HLH_string_lit("sharp_amount"),0.f);
       brightness = (float)HLH_json_get_object_real(&root->root,HLH_string_lit("brightness"),0.f);
       contrast = (float)HLH_json_get_object_real(&root->root,HLH_string_lit("contrast"),1.f);
@@ -2770,44 +3042,20 @@ void gui_load_preset(FILE *f)
       dither_config.color_dist = SLK_OKLAB;
       dither_config.target_colors = 8;
 
-      //Dawnbringer-32 palette
-      dither_config.palette_colors = 32;
+      //Default palette: Flat Fullblock. Its colours are ingested from the
+      //provided FlatFullblock.gpl (also copied into palettes/ in the repo).
+      int default_palette = slk_palette_builtin_default();
+      int default_count = slk_palette_builtin_fill(default_palette,dither_config.palette,256);
+      if(default_count<=0)
+      {
+         dither_config.palette[0] = 0xff000000;
+         default_count = 1;
+      }
+      dither_config.palette_colors = default_count;
       cleanup_enabled = 0;
       cleanup_min_region = 4;
       cleanup_strength = 0.35f;
       cleanup_protect_details = 1;
-      dither_config.palette[0] = 0xff000000;
-      dither_config.palette[1] = 0xff342022;
-      dither_config.palette[2] = 0xff3c2845;
-      dither_config.palette[3] = 0xff313966;
-      dither_config.palette[4] = 0xff3b568f;
-      dither_config.palette[5] = 0xff2671e0;
-      dither_config.palette[6] = 0xff66a0d9;
-      dither_config.palette[7] = 0xff9ac3ef;
-      dither_config.palette[8] = 0xff36f2fb;
-      dither_config.palette[9] = 0xff50e599;
-      dither_config.palette[10] = 0xff30be6a;
-      dither_config.palette[11] = 0xff6e9437;
-      dither_config.palette[12] = 0xff2f694b;
-      dither_config.palette[13] = 0xff244b52;
-      dither_config.palette[14] = 0xff393c32;
-      dither_config.palette[15] = 0xff743f3f;
-      dither_config.palette[16] = 0xff826030;
-      dither_config.palette[17] = 0xffe16e5b;
-      dither_config.palette[18] = 0xffff9b63;
-      dither_config.palette[19] = 0xffe4cd5f;
-      dither_config.palette[20] = 0xfffcdbcb;
-      dither_config.palette[21] = 0xffffffff;
-      dither_config.palette[22] = 0xffb7ad9b;
-      dither_config.palette[23] = 0xff877e84;
-      dither_config.palette[24] = 0xff6a6a69;
-      dither_config.palette[25] = 0xff525659;
-      dither_config.palette[26] = 0xff8a4276;
-      dither_config.palette[27] = 0xff3232ac;
-      dither_config.palette[28] = 0xff6357d9;
-      dither_config.palette[29] = 0xffba7bd7;
-      dither_config.palette[30] = 0xff4a978f;
-      dither_config.palette[31] = 0xff306f8a;
    }
 
    gui_refresh_settings_widgets();
@@ -2816,57 +3064,114 @@ void gui_load_preset(FILE *f)
    gui_process(0);
 }
 
+//Push the model values into every edit box. Slider callbacks normally do
+//this incrementally, but presets/scripts/palette loads change many settings
+//at once and the old refresh only updated a handful of fields.
+static void gui_refresh_entries(void)
+{
+   char buffer[64];
+#define GUI_SET_ENTRY(field,fmt,value) \
+   do{ if(gui.field!=NULL){ snprintf(buffer,sizeof(buffer),fmt,value); HLH_gui_entry_set(gui.field,buffer); } }while(0)
+
+   GUI_SET_ENTRY(entry_blur,"%.2f",blur_amount);
+   GUI_SET_ENTRY(entry_x_off,"%.2f",x_offset);
+   GUI_SET_ENTRY(entry_y_off,"%.2f",y_offset);
+   GUI_SET_ENTRY(entry_width,"%d",size_absolute_x);
+   GUI_SET_ENTRY(entry_height,"%d",size_absolute_y);
+   GUI_SET_ENTRY(entry_scale_x,"%d",size_relative_x);
+   GUI_SET_ENTRY(entry_scale_y,"%d",size_relative_y);
+   GUI_SET_ENTRY(entry_sharp,"%.2f",sharp_amount);
+   GUI_SET_ENTRY(entry_brightness,"%.2f",brightness);
+   GUI_SET_ENTRY(entry_contrast,"%.2f",contrast);
+   GUI_SET_ENTRY(entry_saturation,"%.2f",saturation);
+   GUI_SET_ENTRY(entry_hue,"%.0f",hue);
+   GUI_SET_ENTRY(entry_gamma,"%.2f",gamma);
+   GUI_SET_ENTRY(entry_alpha_threshold,"%d",dither_config.alpha_threshold);
+   GUI_SET_ENTRY(entry_dither_amount,"%.2f",dither_config.dither_amount);
+   GUI_SET_ENTRY(entry_diffusion_strength,"%.2f",dither_config.diffusion_strength);
+   GUI_SET_ENTRY(entry_flat_protection,"%.2f",dither_config.flat_protection);
+   GUI_SET_ENTRY(entry_edge_protection,"%.2f",dither_config.edge_protection);
+   GUI_SET_ENTRY(entry_target_colors,"%d",dither_config.target_colors);
+   GUI_SET_ENTRY(entry_color_count,"%d",dither_config.palette_colors);
+   GUI_SET_ENTRY(entry_tint_red,"%u",(unsigned)tint_red);
+   GUI_SET_ENTRY(entry_tint_green,"%u",(unsigned)tint_green);
+   GUI_SET_ENTRY(entry_tint_blue,"%u",(unsigned)tint_blue);
+   GUI_SET_ENTRY(entry_cleanup_min,"%d",cleanup_min_region);
+   GUI_SET_ENTRY(entry_cleanup_strength,"%.2f",cleanup_strength);
+   GUI_SET_ENTRY(entry_map_cols,"%d",map_grid_cols);
+   GUI_SET_ENTRY(entry_map_rows,"%d",map_grid_rows);
+   GUI_SET_ENTRY(entry_mapart_alpha,"%d",gui_settings.mapart_reference_alpha);
+
+   if(dither_config.palette_colors>0)
+   {
+      if(color_selected<0||color_selected>=dither_config.palette_colors)
+         color_selected = 0;
+      uint32_t c = dither_config.palette[color_selected];
+      GUI_SET_ENTRY(entry_color_red,"%u",(unsigned)color32_r(c));
+      GUI_SET_ENTRY(entry_color_green,"%u",(unsigned)color32_g(c));
+      GUI_SET_ENTRY(entry_color_blue,"%u",(unsigned)color32_b(c));
+      gui_update_color_hex();
+   }
+#undef GUI_SET_ENTRY
+}
+
 static void gui_refresh_settings_widgets(void)
 {
-   HLH_gui_slider_set(gui.slider_blur,(int)(blur_amount*16.f),512,1,1);
-   HLH_gui_slider_set(gui.slider_x_off,(int)(x_offset*500.f),500,1,1);
-   HLH_gui_slider_set(gui.slider_y_off,(int)(y_offset*500.f),500,1,1);
+   //trigger_msg=0: a refresh should only update the widgets, not fire the
+   //same callbacks (and image reprocessing) that a user edit would.
+   HLH_gui_slider_set(gui.slider_blur,(int)(blur_amount*16.f),512,0,1);
+   HLH_gui_slider_set(gui.slider_x_off,(int)(x_offset*500.f),500,0,1);
+   HLH_gui_slider_set(gui.slider_y_off,(int)(y_offset*500.f),500,0,1);
    HLH_gui_slider_set(gui.slider_width,size_absolute_x>SLK_MAX_SLIDER_DIM?SLK_MAX_SLIDER_DIM-1:size_absolute_x-1,SLK_MAX_SLIDER_DIM-1,0,1);
    HLH_gui_slider_set(gui.slider_height,size_absolute_y>SLK_MAX_SLIDER_DIM?SLK_MAX_SLIDER_DIM-1:size_absolute_y-1,SLK_MAX_SLIDER_DIM-1,0,1);
-   HLH_gui_slider_set(gui.slider_map_cols,map_grid_cols-1,SLK_MAX_MAP_GRID-1,1,1);
-   HLH_gui_slider_set(gui.slider_map_rows,map_grid_rows-1,SLK_MAX_MAP_GRID-1,1,1);
-   HLH_gui_slider_set(gui.slider_scale_x,size_relative_x-1,31,1,1);
-   HLH_gui_slider_set(gui.slider_scale_y,size_relative_y-1,31,1,1);
-   HLH_gui_slider_set(gui.slider_sharp,(int)(sharp_amount*500.f),500,1,1);
-   HLH_gui_slider_set(gui.slider_brightness,(int)(brightness*250.f+250.f),500,1,1);
-   HLH_gui_slider_set(gui.slider_contrast,(int)(contrast*100.f),500,1,1);
-   HLH_gui_slider_set(gui.slider_saturation,(int)(saturation*100.f),500,1,1);
-   HLH_gui_slider_set(gui.slider_hue,(int)(hue+180.f),360,1,1);
-   HLH_gui_slider_set(gui.slider_gamma,(int)(gamma*100.f),500,1,1);
-   HLH_gui_slider_set(gui.slider_alpha_threshold,dither_config.alpha_threshold,255,1,1);
-   HLH_gui_slider_set(gui.slider_dither_amount,(int)(dither_config.dither_amount*500.f),500,1,1);
-   HLH_gui_slider_set(gui.slider_target_colors,dither_config.target_colors-1,255,1,1);
-   HLH_gui_slider_set(gui.slider_cleanup_min,cleanup_min_region-1,63,1,1);
-   HLH_gui_slider_set(gui.slider_cleanup_strength,(int)(cleanup_strength*100.f),100,1,1);
-   HLH_gui_slider_set(gui.slider_color_count,dither_config.palette_colors-1,255,1,1);
-   HLH_gui_slider_set(gui.slider_tint_red,tint_red,255,1,1);
-   HLH_gui_slider_set(gui.slider_tint_green,tint_green,255,1,1);
-   HLH_gui_slider_set(gui.slider_tint_blue,tint_blue,255,1,1);
+   HLH_gui_slider_set(gui.slider_map_cols,map_grid_cols-1,31,0,1);
+   HLH_gui_slider_set(gui.slider_map_rows,map_grid_rows-1,31,0,1);
+   HLH_gui_slider_set(gui.slider_scale_x,size_relative_x-1,31,0,1);
+   HLH_gui_slider_set(gui.slider_scale_y,size_relative_y-1,31,0,1);
+   HLH_gui_slider_set(gui.slider_sharp,(int)(sharp_amount*500.f),500,0,1);
+   HLH_gui_slider_set(gui.slider_brightness,(int)(brightness*250.f+250.f),500,0,1);
+   HLH_gui_slider_set(gui.slider_contrast,(int)(contrast*100.f),500,0,1);
+   HLH_gui_slider_set(gui.slider_saturation,(int)(saturation*100.f),500,0,1);
+   HLH_gui_slider_set(gui.slider_hue,(int)(hue+180.f),360,0,1);
+   HLH_gui_slider_set(gui.slider_gamma,(int)(gamma*100.f),500,0,1);
+   HLH_gui_slider_set(gui.slider_alpha_threshold,dither_config.alpha_threshold,255,0,1);
+   HLH_gui_slider_set(gui.slider_dither_amount,(int)(dither_config.dither_amount*500.f),500,0,1);
+   HLH_gui_slider_set(gui.slider_diffusion_strength,(int)(dither_config.diffusion_strength*500.f),500,0,1);
+   HLH_gui_slider_set(gui.slider_flat_protection,(int)(dither_config.flat_protection*500.f),500,0,1);
+   HLH_gui_slider_set(gui.slider_edge_protection,(int)(dither_config.edge_protection*500.f),500,0,1);
+   HLH_gui_slider_set(gui.slider_target_colors,dither_config.target_colors-1,255,0,1);
+   HLH_gui_slider_set(gui.slider_cleanup_min,cleanup_min_region-1,63,0,1);
+   HLH_gui_slider_set(gui.slider_cleanup_strength,(int)(cleanup_strength*100.f),100,0,1);
+   HLH_gui_slider_set(gui.slider_color_count,dither_config.palette_colors-1,255,0,1);
+   HLH_gui_slider_set(gui.slider_tint_red,tint_red,255,0,1);
+   HLH_gui_slider_set(gui.slider_tint_green,tint_green,255,0,1);
+   HLH_gui_slider_set(gui.slider_tint_blue,tint_blue,255,0,1);
+   if(dither_config.palette_colors>0)
+   {
+      if(color_selected<0||color_selected>=dither_config.palette_colors)
+         color_selected = 0;
+      uint32_t c = dither_config.palette[color_selected];
+      HLH_gui_slider_set(gui.slider_color_red,color32_r(c),255,0,1);
+      HLH_gui_slider_set(gui.slider_color_green,color32_g(c),255,0,1);
+      HLH_gui_slider_set(gui.slider_color_blue,color32_b(c),255,0,1);
+   }
+   if(gui.slider_mapart_alpha!=NULL)
+      HLH_gui_slider_set(gui.slider_mapart_alpha,gui_settings.mapart_reference_alpha,100,0,1);
 
+   //Radios still trigger their click callbacks so dependent groups (e.g.
+   //dither option panels) become visible/hidden correctly.
    HLH_gui_radiobutton_set(gui.sample_sample_mode[sample_mode],1,1);
    HLH_gui_radiobutton_set(gui.sample_scale_mode[scale_relative],1,1);
    HLH_gui_radiobutton_set(gui.dither_dither_mode[dither_config.dither_mode],1,1);
    HLH_gui_radiobutton_set(gui.dither_color_dist[dither_config.color_dist],1,1);
    HLH_gui_radiobutton_set(gui.palette_colors[color_selected],1,1);
 
-   //HLH_gui_checkbutton_set(gui.dither_median,dither_config.use_median,1,1);
    HLH_gui_checkbutton_set(gui.palette_kmeanspp,kmeanspp,1,1);
    HLH_gui_checkbutton_set(gui.cleanup_check,cleanup_enabled,1,1);
    HLH_gui_checkbutton_set(gui.cleanup_protect_check,cleanup_protect_details,1,1);
 
-   char buffer[64];
-   snprintf(buffer,sizeof(buffer),"%d",map_grid_cols);
-   HLH_gui_entry_set(gui.entry_map_cols,buffer);
-   snprintf(buffer,sizeof(buffer),"%d",map_grid_rows);
-   HLH_gui_entry_set(gui.entry_map_rows,buffer);
-   snprintf(buffer,sizeof(buffer),"%d",cleanup_min_region);
-   HLH_gui_entry_set(gui.entry_cleanup_min,buffer);
-   snprintf(buffer,sizeof(buffer),"%d",size_absolute_x);
-   HLH_gui_entry_set(gui.entry_width,buffer);
-   snprintf(buffer,sizeof(buffer),"%d",size_absolute_y);
-   HLH_gui_entry_set(gui.entry_height,buffer);
-   snprintf(buffer,sizeof(buffer),"%.2f",cleanup_strength);
-   HLH_gui_entry_set(gui.entry_cleanup_strength,buffer);
+   gui_refresh_entries();
+   gui_theme_refresh_entries();
 }
 
 static int64_t main_window_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp)
@@ -2909,6 +3214,7 @@ static int64_t main_window_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, 
          HLH_string_delete(&gui_settings.path_preset_input);
          gui_settings.path_preset_input = HLH_string_clone(
             HLH_path_base(HLH_string_from_cstring(msg_ctx->file_list[0])));
+         gui_set_source_dir(&gui_settings.path_preset_dir,msg_ctx->file_list[0]);
          FILE *f = HLH_fopen(msg_ctx->file_list[0], "r");
          if(f!= NULL)
          {
@@ -2926,6 +3232,7 @@ static int64_t main_window_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, 
          HLH_string_delete(&gui_settings.path_palette_input);
          gui_settings.path_palette_input = HLH_string_clone(
             HLH_path_base(HLH_string_from_cstring(msg_ctx->file_list[0])));
+         gui_set_source_dir(&gui_settings.path_palette_dir,msg_ctx->file_list[0]);
 
          char *ext = HLH_string_clone_to_cstring(
             HLH_path_ext(HLH_string_from_cstring(msg_ctx->file_list[0])));
@@ -2935,10 +3242,12 @@ static int64_t main_window_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, 
             SLK_palette_load(f,dither_config.palette,&dither_config.palette_colors,ext);
             fclose(f);
             block_process = 1;
+            color_selected = 0;
             HLH_gui_slider_set(gui.slider_color_count,dither_config.palette_colors-1,255,1,1);
             HLH_gui_slider_set(gui.slider_color_red,color32_r(dither_config.palette[color_selected]),255,1,1);
             HLH_gui_slider_set(gui.slider_color_green,color32_g(dither_config.palette[color_selected]),255,1,1);
             HLH_gui_slider_set(gui.slider_color_blue,color32_b(dither_config.palette[color_selected]),255,1,1);
+            gui_update_color_hex();
             block_process = 0;
             gui_process(3);
          }
@@ -2950,10 +3259,12 @@ static int64_t main_window_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, 
       HLH_gui_open_file_msg *msg_ctx = dp;
       if(msg_ctx->ident == 0) // Save image
       {
-         if(msg_ctx->file_list_size != 1)
-         {
+          if(msg_ctx->file_list_size != 1)
+          {
+             return 0;
+          }
+         if(gui_output==NULL||gui_output32==NULL)
             return 0;
-         }
 
          HLH_string_delete(&gui_settings.path_image_output);
          gui_settings.path_image_output = HLH_string_clone(
@@ -2971,14 +3282,24 @@ static int64_t main_window_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, 
             HLH_string_equal(ext, HLH_string_lit("gif")))
          {
             int frame_count = gui_input_gif_frame_count;
-            uint8_t **gif_frames = malloc(sizeof(*gif_frames)*(size_t)frame_count);
-            int *gif_delays = malloc(sizeof(*gif_delays)*(size_t)frame_count);
+            if(frame_count<1)
+               frame_count = 1;
+            uint8_t **gif_frames = calloc((size_t)frame_count,sizeof(*gif_frames));
+            int *gif_delays = calloc((size_t)frame_count,sizeof(*gif_delays));
             size_t frame_bytes = (size_t)gui_output->width*(size_t)gui_output->height;
+            int gif_ok = (gif_frames!=NULL&&gif_delays!=NULL);
 
             //Frame 0 is whatever's currently in the live-preview output
-            gif_frames[0] = malloc(frame_bytes);
-            memcpy(gif_frames[0],gui_output->data,frame_bytes);
-            gif_delays[0] = (frame_count>1&&gui_input_gif_delays_cs!=NULL)?gui_input_gif_delays_cs[0]:10;
+            if(gif_ok)
+            {
+               gif_frames[0] = malloc(frame_bytes);
+               if(gif_frames[0]==NULL)
+                  gif_ok = 0;
+               else
+                  memcpy(gif_frames[0],gui_output->data,frame_bytes);
+            }
+            if(gif_ok)
+               gif_delays[0] = (frame_count>1&&gui_input_gif_delays_cs!=NULL)?gui_input_gif_delays_cs[0]:10;
 
             //Same target size gui_process() computes for the live preview
             int out_width,out_height;
@@ -2993,12 +3314,22 @@ static int64_t main_window_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, 
                out_height = size_absolute_y;
             }
 
-            for(int fidx = 1;fidx<frame_count;fidx++)
+            for(int fidx = 1;fidx<frame_count&&gif_ok;fidx++)
             {
                Image64 *img64 = image32to64(gui_input_gif_frames[fidx]);
+               if(img64==NULL)
+               {
+                  gif_ok = 0;
+                  break;
+               }
                image64_blur(img64,blur_amount);
                Image64 *sampled = image64_sample(img64,out_width,out_height,sample_mode,x_offset,y_offset);
                free(img64);
+               if(sampled==NULL)
+               {
+                  gif_ok = 0;
+                  break;
+               }
                image64_sharpen(sampled,sharp_amount);
                image64_hscb(sampled,hue,saturation,contrast,brightness);
                image64_gamma(sampled,gamma);
@@ -3010,7 +3341,22 @@ static int64_t main_window_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, 
                free(cleanup_src);
                free(sampled);
 
+               if(foutput.img8==NULL||foutput.img8->width!=gui_output->width||foutput.img8->height!=gui_output->height)
+               {
+                  free(foutput.img8);
+                  free(foutput.img32);
+                  gif_ok = 0;
+                  break;
+               }
+
                gif_frames[fidx] = malloc(frame_bytes);
+               if(gif_frames[fidx]==NULL)
+               {
+                  free(foutput.img8);
+                  free(foutput.img32);
+                  gif_ok = 0;
+                  break;
+               }
                memcpy(gif_frames[fidx],foutput.img8->data,frame_bytes);
                gif_delays[fidx] = gui_input_gif_delays_cs[fidx];
 
@@ -3018,10 +3364,14 @@ static int64_t main_window_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, 
                free(foutput.img32);
             }
 
-            SLK_gif_write(path,gui_output->width,gui_output->height,dither_config.palette,dither_config.palette_colors,gif_frames,frame_count,gif_delays,1,0);
+            if(gif_ok)
+               SLK_gif_write(path,gui_output->width,gui_output->height,dither_config.palette,dither_config.palette_colors,gif_frames,frame_count,gif_delays,1,0);
 
-            for(int fidx = 0;fidx<frame_count;fidx++)
-               free(gif_frames[fidx]);
+            if(gif_frames!=NULL)
+            {
+               for(int fidx = 0;fidx<frame_count;fidx++)
+                  free(gif_frames[fidx]);
+            }
             free(gif_frames);
             free(gif_delays);
          }
@@ -3162,10 +3512,15 @@ static int gui_script_process(const char *path_in, const char *path_out)
          return -1;
       }
 
-      img = malloc(sizeof(*img)+sizeof(*img->data)*width*height);
+      img = malloc(sizeof(*img)+sizeof(*img->data)*(size_t)width*(size_t)height);
+      if(img==NULL)
+      {
+         HLH_gui_image_free(data);
+         return -1;
+      }
       img->width = width;
       img->height = height;
-      memcpy(img->data,data,sizeof(*img->data)*width*height);
+      memcpy(img->data,data,sizeof(*img->data)*(size_t)width*(size_t)height);
       HLH_gui_image_free(data);
    }
 
@@ -3478,6 +3833,7 @@ static void lua_push_dither_enum_table(lua_State *L)
    ENUMVAL("SIERRA_TWOROW",SLK_DITHER_SIERRA_TWOROW);
    ENUMVAL("SIERRA_LITE",SLK_DITHER_SIERRA_LITE);
    ENUMVAL("PICOCAD",SLK_DITHER_PICOCAD);
+   ENUMVAL("ATKINSON",SLK_DITHER_ATKINSON);
 #undef ENUMVAL
 }
 
@@ -3491,6 +3847,7 @@ static void lua_push_colordist_enum_table(lua_State *L)
    ENUMVAL("LAB_CIE76",SLK_LAB_CIE76);
    ENUMVAL("LAB_CIE94",SLK_LAB_CIE94);
    ENUMVAL("LAB_CIEDE2000",SLK_LAB_CIEDE2000);
+   ENUMVAL("OKLAB",SLK_OKLAB);
 #undef ENUMVAL
 }
 
@@ -3611,12 +3968,12 @@ static int64_t button_script_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di
             HLH_gui_element_redraw(&e->window->e);
          }
       }
-      //Exit
-      else if(e->usr==2)
-      {
-         HLH_gui_window_close(e->window);
-      }
-   }
+       //Exit
+       else if(e->usr==2)
+       {
+          HLH_gui_window_close(e->window);
+       }
+    }
 
    return 0;
 }
@@ -3895,10 +4252,13 @@ static int64_t button_batch_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di,
                uint32_t *data = HLH_gui_image_load(f,&width,&height);
                if(data!=NULL&&width>0&&height>0)
                {
-                  img = malloc(sizeof(*img)+sizeof(*img->data)*width*height);
-                  img->width = width;
-                  img->height = height;
-                  memcpy(img->data,data,sizeof(*img->data)*width*height);
+                  img = malloc(sizeof(*img)+sizeof(*img->data)*(size_t)width*(size_t)height);
+                  if(img!=NULL)
+                  {
+                     img->width = width;
+                     img->height = height;
+                     memcpy(img->data,data,sizeof(*img->data)*(size_t)width*(size_t)height);
+                  }
                }
                HLH_gui_image_free(data);
                fclose(f);
@@ -3993,6 +4353,10 @@ void settings_load(const char *path)
    gui_settings.mapart_grid_origin_x = 0;
    gui_settings.mapart_grid_origin_y = 0;
    slk_viewport_record_clear(&gui_settings.viewport);
+   //Startup default theme: Eclipse. Older settings files that do not carry
+   //a theme_preset key are also treated as using the new default.
+   gui_settings.theme_preset = slk_theme_preset_index("Eclipse");
+   slk_theme_apply_preset(gui_settings.theme_preset);
 
    FILE *f = fopen(path,"r");
    if(f==NULL)
@@ -4018,6 +4382,12 @@ void settings_load(const char *path)
       HLH_json_get_object_string(&root->root,HLH_string_lit("path_dir_output"),HLH_string_lit("")));
    gui_settings.path_script = HLH_string_clone(
       HLH_json_get_object_string(&root->root,HLH_string_lit("path_script"),HLH_string_lit("")));
+   gui_settings.path_image_dir = HLH_string_clone(
+      HLH_json_get_object_string(&root->root,HLH_string_lit("path_image_dir"),HLH_string_lit("")));
+   gui_settings.path_preset_dir = HLH_string_clone(
+      HLH_json_get_object_string(&root->root,HLH_string_lit("path_preset_dir"),HLH_string_lit("")));
+   gui_settings.path_palette_dir = HLH_string_clone(
+      HLH_json_get_object_string(&root->root,HLH_string_lit("path_palette_dir"),HLH_string_lit("")));
 
    gui_settings.gui_scale = (int)HLH_json_get_object_integer(&root->root,
                                     HLH_string_lit("gui_scale"),gui_settings.gui_scale);
@@ -4026,9 +4396,11 @@ void settings_load(const char *path)
 
    uint32_t mapart_mask = (uint32_t)HLH_json_get_object_integer(&root->root,
                             HLH_string_lit("mapart_mask"),(int64_t)SLK_MAPART_COMPARE);
-   mapart_mask &= SLK_MAPART_GRID_BLOCK|SLK_MAPART_GRID_SUBCHUNK|SLK_MAPART_GRID_CHUNK|
-                  SLK_MAPART_GRID_MAP|SLK_MAPART_HIGHLIGHT|SLK_MAPART_COORDS|
-                  SLK_MAPART_COLOR_PICKER|SLK_MAPART_REFERENCE_ALPHA|SLK_MAPART_COMPARE;
+   //"Block grid" and "Coordinates" were removed from the View tab; drop
+   //their legacy bits so old settings files do not re-enable hidden overlays.
+   mapart_mask &= SLK_MAPART_GRID_SUBCHUNK|SLK_MAPART_GRID_CHUNK|
+                  SLK_MAPART_GRID_MAP|SLK_MAPART_HIGHLIGHT|
+                  SLK_MAPART_REFERENCE_ALPHA|SLK_MAPART_COMPARE;
    gui_settings.mapart_mask = mapart_mask;
    gui_settings.mapart_reference_alpha = (int)HLH_json_get_object_integer(&root->root,
                                           HLH_string_lit("mapart_reference_alpha"),50);
@@ -4067,6 +4439,14 @@ void settings_load(const char *path)
    gui_settings.viewport.image_key[key_len] = '\0';
    if(!slk_viewport_record_valid(&gui_settings.viewport))
       gui_settings.viewport.valid = false;
+   //Backward compatibility: derive the image source directory from the
+   //persisted viewport key when an older settings file has no path_image_dir.
+   if(gui_settings.path_image_dir.size==0&&key_len>0)
+   {
+      HLH_string dir = HLH_path_directory(HLH_string_from_cstring(gui_settings.viewport.image_key));
+      if(dir.size>0)
+         gui_settings.path_image_dir = HLH_string_clone(dir);
+   }
 
    HLH_gui_theme_current.bg = (uint32_t)HLH_json_get_object_integer(&root->root,
                                            HLH_string_lit("theme_bg"),(int64_t)HLH_gui_theme_current.bg);
@@ -4078,6 +4458,17 @@ void settings_load(const char *path)
                                                     HLH_string_lit("theme_bevel_light"),(int64_t)HLH_gui_theme_current.bevel_light);
    HLH_gui_theme_current.text = (uint32_t)HLH_json_get_object_integer(&root->root,
                                              HLH_string_lit("theme_text"),(int64_t)HLH_gui_theme_current.text);
+   int theme_preset = (int)HLH_json_get_object_integer(&root->root,
+                         HLH_string_lit("theme_preset"),(int64_t)gui_settings.theme_preset);
+   if(theme_preset<-1)
+      theme_preset = -1;
+   if(theme_preset>=SLK_THEME_PRESET_COUNT)
+      theme_preset = slk_theme_preset_index("Eclipse");
+   gui_settings.theme_preset = theme_preset;
+   //A valid preset always wins over stale raw colours; -1 means the user
+   //manually edited the theme entries and those colours are kept.
+   if(theme_preset>=0)
+      slk_theme_apply_preset(theme_preset);
    HLH_gui_set_scale(gui_settings.gui_scale);
 
    HLH_json_free(root);
@@ -4100,6 +4491,10 @@ void settings_save()
    HLH_json_object_add_string(&root->root,HLH_string_lit("path_dir_input"),gui_settings.path_batch_input);
    HLH_json_object_add_string(&root->root,HLH_string_lit("path_dir_output"),gui_settings.path_batch_output);
    HLH_json_object_add_string(&root->root,HLH_string_lit("path_script"),gui_settings.path_script);
+   HLH_json_object_add_string(&root->root,HLH_string_lit("path_image_dir"),gui_settings.path_image_dir);
+   HLH_json_object_add_string(&root->root,HLH_string_lit("path_preset_dir"),gui_settings.path_preset_dir);
+   HLH_json_object_add_string(&root->root,HLH_string_lit("path_palette_dir"),gui_settings.path_palette_dir);
+   HLH_json_object_add_integer(&root->root,HLH_string_lit("theme_preset"),gui_settings.theme_preset);
    HLH_json_object_add_integer(&root->root,HLH_string_lit("theme_bg"),(int64_t)HLH_gui_theme_current.bg);
    HLH_json_object_add_integer(&root->root,HLH_string_lit("theme_border"),(int64_t)HLH_gui_theme_current.border);
    HLH_json_object_add_integer(&root->root,HLH_string_lit("theme_bevel_dark"),(int64_t)HLH_gui_theme_current.bevel_dark);

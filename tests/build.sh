@@ -4,14 +4,16 @@ set -eu
 cd "$(dirname "$0")/.."
 
 CC="${CC:-gcc}"
-CFLAGS="-std=c99 -O2 -I.. -I../HLH -I../HLH_gui -I."
+SOFTLK="third_party/softlk"
+CFLAGS="-std=gnu99 -O2 -fopenmp -I. -I$SOFTLK -I$SOFTLK/HLH_gui -I$SOFTLK/3rd -I$SOFTLK/external"
 LIBS="-lm -fopenmp"
+COLOR="$SOFTLK/shared/color.c"
 
-$CC $CFLAGS tests/test_dither_baseline.c tests/test_support.c dither.o dither_adaptive.o ../shared/color.o $LIBS -o tests/test_dither_baseline
-$CC $CFLAGS tests/test_dither_adaptive.c tests/test_support.c dither.o dither_adaptive.o ../shared/color.o $LIBS -o tests/test_dither_adaptive
-$CC $CFLAGS tests/test_major_features.c tests/test_support.c sample.o kmeans.o dither.o dither_adaptive.o cleanup.o palette_builtin.o slk_limits.o ../shared/color.o $LIBS -o tests/test_major_features
-$CC $CFLAGS tests/test_large_image.c tests/test_support.c sample.o kmeans.o dither.o dither_adaptive.o slk_limits.o ../shared/color.o $LIBS -o tests/test_large_image
-$CC -std=c99 -O2 -Wall -Wextra -I. slk_camera.c tests/test_camera.c -lm -o tests/test_camera
+$CC $CFLAGS tests/test_dither_baseline.c tests/test_support.c dither.c dither_adaptive.c "$COLOR" oklab.c $LIBS -o tests/test_dither_baseline
+$CC $CFLAGS tests/test_dither_adaptive.c tests/test_support.c dither.c dither_adaptive.c "$COLOR" oklab.c $LIBS -o tests/test_dither_adaptive
+$CC $CFLAGS tests/test_major_features.c tests/test_support.c sample.c kmeans.c dither.c dither_adaptive.c cleanup.c palette_builtin.c slk_limits.c "$COLOR" oklab.c $LIBS -o tests/test_major_features
+$CC $CFLAGS tests/test_large_image.c tests/test_support.c sample.c kmeans.c dither.c dither_adaptive.c slk_limits.c "$COLOR" oklab.c $LIBS -o tests/test_large_image
+$CC $CFLAGS -Wall -Wextra -I. slk_camera.c tests/test_camera.c $LIBS -o tests/test_camera
 
 ./tests/test_dither_baseline
 ./tests/test_dither_adaptive

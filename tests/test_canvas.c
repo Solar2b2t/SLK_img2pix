@@ -44,7 +44,7 @@ int main(void)
    slk_canvas_set_mapart_mask(canvas,SLK_MAPART_GRID_BLOCK|SLK_MAPART_GRID_SUBCHUNK|
                                      SLK_MAPART_GRID_CHUNK|SLK_MAPART_GRID_MAP|
                                      SLK_MAPART_HIGHLIGHT|SLK_MAPART_COORDS|
-                                     SLK_MAPART_COLOR_PICKER|SLK_MAPART_REFERENCE_ALPHA);
+                                     SLK_MAPART_REFERENCE_ALPHA);
    slk_canvas_set_reference_alpha(canvas,0.5f);
    slk_canvas_set_compare(canvas,true);
 

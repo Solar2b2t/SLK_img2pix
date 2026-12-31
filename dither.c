@@ -24,6 +24,7 @@ You should have received a copy of the CC0 Public Domain Dedication along with t
 
 //Internal includes
 #include "shared/color.h"
+#include "oklab.h"
 #include "shared/image.h"
 #include "img2pixel.h"
 #include "dither_adaptive.h"
@@ -137,6 +138,7 @@ static void slk_dither_spread(Image64 *img, const SlkDitherGuard *guard, float e
 static SLK_img8and32 slk_dither_diffusion(Image64 *img, const SLK_dither_config *config, const SlkDitherGuard *guard, const slk_diffusion_kernel_entry *kernel, int kernel_count);
 static bool slk_dither_is_threshold(SLK_dither mode);
 static bool slk_dither_is_diffusion(SLK_dither mode);
+static bool slk_alpha_below(uint64_t p, int threshold);
 static SLK_img8and32 slk_dither_picocad(Image64 *img, const SLK_dither_config *config);
 static void slk_color_closest_two(uint64_t c, const SLK_dither_config *config, uint8_t *index0, uint8_t *index1, float *t);
 
@@ -196,6 +198,37 @@ void slk_dither_config_normalize(SLK_dither_config *config)
       config->edge_protection = 0.0f;
    if(config->edge_protection>1.0f)
       config->edge_protection = 1.0f;
+
+   if(!isfinite(config->dither_amount))
+      config->dither_amount = 0.0f;
+   if(config->dither_amount<0.0f)
+      config->dither_amount = 0.0f;
+   if(config->dither_amount>1.0f)
+      config->dither_amount = 1.0f;
+
+   if(config->alpha_threshold<0)
+      config->alpha_threshold = 0;
+   if(config->alpha_threshold>255)
+      config->alpha_threshold = 255;
+   if(config->palette_colors<1)
+      config->palette_colors = 1;
+   if(config->palette_colors>256)
+      config->palette_colors = 256;
+   if(config->target_colors<1)
+      config->target_colors = 1;
+   if(config->target_colors>config->palette_colors)
+      config->target_colors = config->palette_colors;
+   if(config->color_dist<SLK_RGB_EUCLIDIAN||config->color_dist>SLK_OKLAB)
+      config->color_dist = SLK_OKLAB;
+   if(config->dither_mode<SLK_DITHER_NONE||config->dither_mode>SLK_DITHER_ATKINSON)
+      config->dither_mode = SLK_DITHER_NONE;
+}
+
+//color64 stores 15-bit channels in the range 0..0x7fff (255 -> 0x7f80),
+//so shift by 7 to recover the 8-bit alpha value used by the threshold UI.
+static bool slk_alpha_below(uint64_t p, int threshold)
+{
+   return (int)(color64_a(p)>>7)<threshold;
 }
 
 static bool slk_dither_is_threshold(SLK_dither mode)
@@ -398,7 +431,7 @@ static SLK_img8and32 slk_dither_closest(Image64 *img, const SLK_dither_config *c
       for(int x = 0;x<img->width;x++)
       {
          uint64_t p = img->data[y*img->width+x];
-         if((int)(color64_a(p)/128)<config->alpha_threshold)
+         if(slk_alpha_below(p,config->alpha_threshold))
          {
             out32->data[y*img->width+x] = 0;
             out->data[y*img->width+x] = 0;
@@ -418,12 +451,19 @@ static SLK_img8and32 slk_assign_median(Image64 *img, const SLK_dither_config *co
    int target = HLH_max(1,HLH_min(config->target_colors,config->palette_colors));
 
    uint32_t *colors = calloc(2*img->width*img->height,sizeof(*colors));
+   if(colors==NULL)
+      return (SLK_img8and32){NULL,NULL};
    for(int i = 0;i<img->width*img->height;i++)
    {
       colors[i*2+0] = color64_to_32(img->data[i]);
       colors[i*2+1] = i;
    }
    slk_median_box *boxes = calloc(target,sizeof(*boxes));
+   if(boxes==NULL)
+   {
+      free(colors);
+      return (SLK_img8and32){NULL,NULL};
+   }
 
    //Put all above alpha threshold at start
    int slow = 0;
@@ -572,6 +612,12 @@ static SLK_img8and32 slk_assign_median(Image64 *img, const SLK_dither_config *co
 
    //Calculate errors
    double *errors = calloc(config->palette_colors*box_count,sizeof(*errors));
+   if(errors==NULL)
+   {
+      free(colors);
+      free(boxes);
+      return (SLK_img8and32){NULL,NULL};
+   }
    for(int i = 0;i<box_count;i++)
    {
       for(int j = 0;j<boxes[i].count;j++)
@@ -618,6 +664,12 @@ static SLK_img8and32 slk_assign_median(Image64 *img, const SLK_dither_config *co
             case SLK_LAB_CIEDE2000:
                dist = slk_dist_ciede2000(slk_palette[p][0],slk_palette[p][1],slk_palette[p][2], c0, c1, c2);
                break;
+            case SLK_OKLAB:
+               //Oklab is a Euclidean space; the palette and pixel were both
+               //converted to Oklab above. Without this case median-cut left
+               //every distance at zero under the default metric.
+               dist = slk_dist_rgb_euclidian(slk_palette[p][0],slk_palette[p][1],slk_palette[p][2], c0, c1, c2);
+               break;
             }
 
             errors[i*config->palette_colors+p]+=dist;
@@ -628,8 +680,23 @@ static SLK_img8and32 slk_assign_median(Image64 *img, const SLK_dither_config *co
    //Find best asignment
    uint8_t *assign_lowest = kuhn_match(box_count,config->palette_colors,errors);
    free(errors);
+   if(assign_lowest==NULL)
+   {
+      free(colors);
+      free(boxes);
+      return (SLK_img8and32){NULL,NULL};
+   }
    Image8 *out = image8_new(img->width,img->height);
    Image32 *out32 = image32_new(img->width,img->height);
+   if(out==NULL||out32==NULL)
+   {
+      free(out);
+      free(out32);
+      free(assign_lowest);
+      free(colors);
+      free(boxes);
+      return (SLK_img8and32){NULL,NULL};
+   }
    out->color_count = config->palette_colors;
    for(int i = 0;i<config->palette_colors;i++)
       out->palette[i] = config->palette[i];
@@ -669,14 +736,32 @@ static void slk_dither_threshold_apply(Image64 *img, int size, const float *thre
       {
          uint64_t p = img->data[y*img->width+x];
          float amount = config->dither_amount;
+         if(!isfinite(amount))
+            amount = 0.0f;
+         if(amount<0.0f)
+            amount = 0.0f;
+         if(amount>1.0f)
+            amount = 1.0f;
          if(guard!=NULL)
             amount *= slk_dither_guard_flat_factor(guard,x,y);
          int threshold_id = (y%size)*size+(x%size);
-         uint64_t r = HLH_max(0,HLH_min(0x7fff,(int64_t)color64_r(p)+(int64_t)(0x7fff*(amount/8)*(threshold[threshold_id]-0.5f))));
-         uint64_t g = HLH_max(0,HLH_min(0x7fff,(int64_t)color64_g(p)+(int64_t)(0x7fff*(amount/8)*(threshold[threshold_id]-0.5f))));
-         uint64_t b = HLH_max(0,HLH_min(0x7fff,(int64_t)color64_b(p)+(int64_t)(0x7fff*(amount/8)*(threshold[threshold_id]-0.5f))));
+         //The threshold map spans [0,1); centre it on zero and scale by
+         //the full 16-bit channel range. At amount=1 the perturbation is
+         //+/-50% of the channel range, which is the standard ordered
+         //dither amplitude. The old code additionally divided by 8,
+         //reducing the slider to almost no visible effect.
+         float offset = 32767.0f*amount*(threshold[threshold_id]-0.5f);
+         int64_t r = (int64_t)lroundf((float)color64_r(p)+offset);
+         int64_t g = (int64_t)lroundf((float)color64_g(p)+offset);
+         int64_t b = (int64_t)lroundf((float)color64_b(p)+offset);
+         if(r<0) r = 0;
+         if(r>0x7fff) r = 0x7fff;
+         if(g<0) g = 0;
+         if(g>0x7fff) g = 0x7fff;
+         if(b<0) b = 0;
+         if(b>0x7fff) b = 0x7fff;
          uint64_t a = color64_a(p);
-         img->data[y*img->width+x] = (r)|(g<<16)|(b<<32)|(a<<48);
+         img->data[y*img->width+x] = (uint64_t)r|((uint64_t)g<<16)|((uint64_t)b<<32)|(a<<48);
       }
    }
 }
@@ -694,7 +779,7 @@ static SLK_img8and32 slk_dither_floyd(Image64 *img, const SLK_dither_config *con
       for(int x = 0;x<img->width;x++)
       {
          uint64_t p = img->data[y*img->width+x];
-         if((int)(color64_a(p)/128)<config->alpha_threshold)
+         if(slk_alpha_below(p,config->alpha_threshold))
          {
             out->data[y*img->width+x] = 0;
             out32->data[y*img->width+x] = 0;
@@ -734,7 +819,7 @@ static SLK_img8and32 slk_dither_floyd2(Image64 *img, const SLK_dither_config *co
       for(int x = 0;x<img->width;x++)
       {
          uint64_t p = img->data[y*img->width+x];
-         if((int)(color64_a(p)/128)<config->alpha_threshold)
+         if(slk_alpha_below(p,config->alpha_threshold))
          {
             out->data[y*img->width+x] = 0;
             out32->data[y*img->width+x] = 0;
@@ -768,12 +853,22 @@ static void slk_floyd_apply_error(Image64 *img, float er, float eg, float eb, in
       return;
 
    uint64_t p = img->data[y*img->width+x];
-   uint64_t r = HLH_max(0,HLH_min(0x7fff,(int64_t)((float)color64_r(p)+er*128.f)));
-   uint64_t g = HLH_max(0,HLH_min(0x7fff,(int64_t)((float)color64_g(p)+eg*128.f)));
-   uint64_t b = HLH_max(0,HLH_min(0x7fff,(int64_t)((float)color64_b(p)+eb*128.f)));
+   //Errors are measured in 8-bit channel units; scale to the 15-bit
+   //channel domain (0..0x7fff) and clamp each channel independently so
+   //one channel cannot overflow into another (they are packed in one
+   //64-bit word).
+   int64_t r = (int64_t)lroundf((float)color64_r(p)+er*128.f);
+   int64_t g = (int64_t)lroundf((float)color64_g(p)+eg*128.f);
+   int64_t b = (int64_t)lroundf((float)color64_b(p)+eb*128.f);
+   if(r<0) r = 0;
+   if(r>0x7fff) r = 0x7fff;
+   if(g<0) g = 0;
+   if(g>0x7fff) g = 0x7fff;
+   if(b<0) b = 0;
+   if(b>0x7fff) b = 0x7fff;
    uint64_t a = color64_a(p);
 
-   img->data[y*img->width+x] = (r)|(g<<16)|(b<<32)|(a<<48);
+   img->data[y*img->width+x] = (uint64_t)r|((uint64_t)g<<16)|((uint64_t)b<<32)|(a<<48);
 }
 
 //Generic error-diffusion, kernel decides which algorithm (Stucki/Burkes/Sierra/...)
@@ -791,7 +886,7 @@ static SLK_img8and32 slk_dither_atkinson(Image64 *img, const SLK_dither_config *
    {
       for(int x = 0;x<img->width;x++)
       {
-         if((int)(color64_a(img->data[y*img->width+x])/128)<config->alpha_threshold)
+         if(slk_alpha_below(img->data[y*img->width+x],config->alpha_threshold))
          {
             img8->data[y*img->width+x] = 0;
             img32->data[y*img->width+x] = 0;
@@ -833,7 +928,7 @@ static SLK_img8and32 slk_dither_diffusion(Image64 *img, const SLK_dither_config 
       for(int x = 0;x<img->width;x++)
       {
          uint64_t p = img->data[y*img->width+x];
-         if((int)(color64_a(p)/128)<config->alpha_threshold)
+         if(slk_alpha_below(p,config->alpha_threshold))
          {
             out->data[y*img->width+x] = 0;
             out32->data[y*img->width+x] = 0;
@@ -967,7 +1062,7 @@ static SLK_img8and32 slk_dither_picocad(Image64 *img, const SLK_dither_config *c
       for(int x = 0;x<img->width;x++)
       {
          uint64_t p = img->data[y*img->width+x];
-         if((int)(color64_a(p)/128)<config->alpha_threshold)
+         if(slk_alpha_below(p,config->alpha_threshold))
          {
             out32->data[y*img->width+x] = 0;
             out->data[y*img->width+x] = 0;
@@ -1059,10 +1154,10 @@ static void slk_color32_to_lab(uint32_t c, float *l0, float *l1, float *l2)
 
 static void slk_color32_to_oklab(uint32_t c, float *l0, float *l1, float *l2)
 {
-   colorf lab = oklab_from_lsrgb(lsrgb_from_color32(c));
-   *l0 = lab.c[0];
-   *l1 = lab.c[1];
-   *l2 = lab.c[2];
+   SlkOklab lab = slk_oklab_from_srgb8(c);
+   *l0 = lab.L;
+   *l1 = lab.a;
+   *l2 = lab.b;
 }
 
 static uint8_t slk_color_closest(uint64_t c, const SLK_dither_config *config)
@@ -1234,7 +1329,9 @@ static float slk_dist_ciede2000(float b0, float b1, float b2, float c0, float c1
    double SC = 1.0f+0.045f*Cs_;
    double SH = 1.0f+0.015f*Cs_*T;
 
-   return (float)((L/SL)*(L/SL)+(Cs/SC)*(Cs/SC)+(H/SH)*(H/SH)+RT*(Cs/SC)*(H_/SH));
+   //CIEDE2000 rotation term uses the hue *difference* H, not the mean
+   //hue H_ (Sharma et al., "The CIEDE2000 Color-Difference Formula").
+   return (float)((L/SL)*(L/SL)+(Cs/SC)*(Cs/SC)+(H/SH)*(H/SH)+RT*(Cs/SC)*(H/SH));
 }
 
 static uint64_t rand_murmur3_avalanche64(uint64_t h)
@@ -1284,14 +1381,36 @@ static uint64_t rand_xor_next(rand_xor *xor)
 
 static uint8_t *kuhn_match(int n, int m, double *table)
 {
+   if(n<=0||m<=0||table==NULL)
+      return NULL;
+
    uint8_t *row_covered = calloc(n,sizeof(*row_covered));
    uint8_t *col_covered = calloc(m,sizeof(*col_covered));
    int *row_primes = calloc(n,sizeof(*row_primes));
    int *col_marks = calloc(m,sizeof(*col_marks));
-   uint32_t *alt = calloc(n*m,sizeof(*alt));
+   uint32_t *alt = calloc((size_t)n*(size_t)m,sizeof(*alt));
+
+   if(row_covered==NULL||col_covered==NULL||row_primes==NULL||col_marks==NULL||alt==NULL)
+   {
+      free(row_covered);
+      free(col_covered);
+      free(row_primes);
+      free(col_marks);
+      free(alt);
+      return NULL;
+   }
 
    kuhn_reduce_rows(n,m,table);
    uint8_t *marks = kuhn_mark(n,m,table);
+   if(marks==NULL)
+   {
+      free(row_covered);
+      free(col_covered);
+      free(row_primes);
+      free(col_marks);
+      free(alt);
+      return NULL;
+   }
    uint32_t prime = 0;
 
    while(!kuhn_is_done(n,m,marks,col_covered))
@@ -1332,10 +1451,19 @@ static void kuhn_reduce_rows(int n, int m, double *table)
 
 static uint8_t *kuhn_mark(int n, int m, double *table)
 {
-   uint8_t *marks = calloc(n*m,sizeof(*marks));
+   if(n<=0||m<=0||table==NULL)
+      return NULL;
+   uint8_t *marks = calloc((size_t)n*(size_t)m,sizeof(*marks));
 
    uint8_t *row_covered = calloc(n,sizeof(*row_covered));
    uint8_t *col_covered = calloc(m,sizeof(*col_covered));
+   if(marks==NULL||row_covered==NULL||col_covered==NULL)
+   {
+      free(marks);
+      free(row_covered);
+      free(col_covered);
+      return NULL;
+   }
 
    for(int i = 0;i<n;i++)
    {
@@ -1488,6 +1616,8 @@ static int kuhn_is_done(int n, int m, uint8_t *marks, uint8_t *covered)
 
 static void kuhn_alt_marks(int n, int m, uint8_t *marks, uint32_t *alt, int *col_marks, int *row_primes, uint32_t *prime)
 {
+   if(marks==NULL||alt==NULL||col_marks==NULL||row_primes==NULL||prime==NULL||n<=0||m<=0)
+      return;
    int row,col;
    alt[0] = *prime;
    for(int i = 0;i<n;i++)
@@ -1534,7 +1664,11 @@ static void kuhn_alt_marks(int n, int m, uint8_t *marks, uint32_t *alt, int *col
 
 static uint8_t *kuhn_assign(int n, int m, uint8_t *marks)
 {
+   if(n<=0||m<=0||marks==NULL)
+      return NULL;
    uint8_t *assign = calloc(n,sizeof(*assign));
+   if(assign==NULL)
+      return NULL;
    for(int i = 0;i<n;i++)
    {
       for(int j = 0;j<m;j++)

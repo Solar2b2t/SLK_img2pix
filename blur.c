@@ -9,6 +9,7 @@ You should have received a copy of the CC0 Public Domain Dedication along with t
 */
 
 //External includes
+#include <math.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <stddef.h>
@@ -30,7 +31,7 @@ You should have received a copy of the CC0 Public Domain Dedication along with t
 //-------------------------------------
 
 //Function prototypes
-static void boxblur_line(const uint16_t * restrict src, uint16_t * restrict dst, int width, float rad);
+static void boxblur_line(const uint16_t * restrict src, uint16_t * restrict dst, int width, float rad, uint64_t *prefix);
 //-------------------------------------
 
 //Function implementations
@@ -40,164 +41,160 @@ void image64_blur(Image64 *img, float sz)
    if(img==NULL)
       return;
 
-   if(sz<=0.01f)
+   if(!isfinite(sz)||sz<=0.01f)
       return;
 
-   //Can't blur images this small
-   if(img->width<=(int)sz||img->height<=(int)sz)
+   if(img->width<=0||img->height<=0)
       return;
 
-   //Horizontal
+   //Horizontal: three box passes approximate a Gaussian (central limit
+   //theorem). Each pass is bounds-safe and edge-clamped.
 #pragma omp parallel
    {
-      uint64_t *buffer0 = malloc(sizeof(*buffer0)*img->width);
-      uint64_t *buffer1 = malloc(sizeof(*buffer1)*img->width);
+      uint64_t *buffer0 = malloc(sizeof(*buffer0)*(size_t)img->width);
+      uint64_t *buffer1 = malloc(sizeof(*buffer1)*(size_t)img->width);
+      //Reuse one prefix-sum scratch buffer per thread instead of allocating
+      //it for every row and every box pass.
+      uint64_t *scratch = malloc(sizeof(*scratch)*4u*(size_t)(img->width+1));
+      //Every thread must enter the omp for region (it contains a barrier),
+      //so on allocation failure we still iterate and simply skip the row.
 #pragma omp for
       for(int y = 0;y<img->height;y++)
       {
-         boxblur_line((uint16_t *)(img->data+y*img->width),(uint16_t *)buffer0,img->width,sz);
-         boxblur_line((uint16_t *)buffer0,(uint16_t *)buffer1,img->width,sz);
-         boxblur_line((uint16_t *)buffer1,(uint16_t *)(img->data+y*img->width),img->width,sz);
+         if(buffer0==NULL||buffer1==NULL||scratch==NULL)
+            continue;
+         boxblur_line((uint16_t *)(img->data+(size_t)y*(size_t)img->width),(uint16_t *)buffer0,img->width,sz,scratch);
+         boxblur_line((uint16_t *)buffer0,(uint16_t *)buffer1,img->width,sz,scratch);
+         boxblur_line((uint16_t *)buffer1,(uint16_t *)(img->data+(size_t)y*(size_t)img->width),img->width,sz,scratch);
       }
       free(buffer0);
       free(buffer1);
+      free(scratch);
    }
 
    //Vertical
 #pragma omp parallel
    {
-      uint64_t *buffer0 = malloc(sizeof(*buffer0)*img->height);
-      uint64_t *buffer1 = malloc(sizeof(*buffer1)*img->height);
+      uint64_t *buffer0 = malloc(sizeof(*buffer0)*(size_t)img->height);
+      uint64_t *buffer1 = malloc(sizeof(*buffer1)*(size_t)img->height);
+      uint64_t *scratch = malloc(sizeof(*scratch)*4u*(size_t)(img->height+1));
 #pragma omp for
       for(int x = 0;x<img->width;x++)
       {
+         if(buffer0==NULL||buffer1==NULL||scratch==NULL)
+            continue;
          for(int y = 0;y<img->height;y++)
-            buffer0[y] = img->data[y*img->width+x];
+            buffer0[y] = img->data[(size_t)y*(size_t)img->width+(size_t)x];
 
-         boxblur_line((uint16_t *)buffer0,(uint16_t *)buffer1,img->height,sz);
-         boxblur_line((uint16_t *)buffer1,(uint16_t *)buffer0,img->height,sz);
-         boxblur_line((uint16_t *)buffer0,(uint16_t *)buffer1,img->height,sz);
+         boxblur_line((uint16_t *)buffer0,(uint16_t *)buffer1,img->height,sz,scratch);
+         boxblur_line((uint16_t *)buffer1,(uint16_t *)buffer0,img->height,sz,scratch);
+         boxblur_line((uint16_t *)buffer0,(uint16_t *)buffer1,img->height,sz,scratch);
 
+         //The result of the third pass lives in buffer1 (the previous
+         //code copied buffer0 back, discarding the last box pass).
          for(int y = 0;y<img->height;y++)
-            img->data[y*img->width+x] = buffer0[y];
+            img->data[(size_t)y*(size_t)img->width+(size_t)x] = buffer1[y];
       }
       free(buffer0);
       free(buffer1);
+      free(scratch);
    }
 }
 
-static void boxblur_line(const uint16_t * restrict src, uint16_t * restrict dst, int width, float rad)
+//Bounds-safe fractional box blur for a single line of RGBA16 pixels.
+//Uses edge clamping (the classic "replicate border" rule) and a prefix sum
+//so work is O(width) regardless of radius. The kernel is a radius-r box
+//with an anti-aliased fringe of weight alpha/64 at distance r+1, matching
+//the fractional box-blur approximation used by the rest of the program.
+static void boxblur_line(const uint16_t * restrict src, uint16_t * restrict dst, int width, float rad, uint64_t *prefix)
 {
-   int r = (int)rad;
-   int32_t alpha = ((int32_t)(rad*64.f))&63;
-   int32_t alpha1 = 64-alpha;
-   //int32_t alpha_total = alpha-alpha1;
-   int32_t s1,s2,d;
-   s2 = -((r+1)/2)*4;
-   d = 0;
+   if(src==NULL||dst==NULL||width<=0)
+      return;
 
-   int32_t amp = (65536*64)/HLH_max(1,(2*r+1)*64+alpha*2);
-   int32_t sum_r = 0;
-   int32_t sum_g = 0;
-   int32_t sum_b = 0;
-   int32_t sum_a = 0;
+   if(!isfinite(rad)||rad<0.0f)
+      rad = 0.0f;
 
-   sum_r+=src[0]*(alpha+alpha1)*(r);
-   sum_g+=src[1]*(alpha+alpha1)*(r);
-   sum_b+=src[2]*(alpha+alpha1)*(r);
-   sum_a+=src[3]*(alpha+alpha1)*(r);
-   sum_r+=src[0]*alpha;
-   sum_g+=src[1]*alpha;
-   sum_b+=src[2]*alpha;
-   sum_a+=src[3]*alpha;
-   sum_r+=src[0]*alpha;
-   sum_g+=src[1]*alpha;
-   sum_b+=src[2]*alpha;
-   sum_a+=src[3]*alpha;
-   s1 = 0;
-
-   for(int i = 0;i<r;i++)
+   int r = (int)floorf(rad);
+   float frac = rad-(float)r;
+   int alpha = (int)(frac*64.0f+0.5f);
+   if(alpha>=64)
    {
-      sum_r+=src[s1]*alpha1+src[s1+4]*alpha;
-      sum_g+=src[s1+1]*alpha1+src[s1+5]*alpha;
-      sum_b+=src[s1+2]*alpha1+src[s1+6]*alpha;
-      sum_a+=src[s1+3]*alpha1+src[s1+7]*alpha;
-      s1+=4;
+      r++;
+      alpha = 0;
    }
 
-   for(int i = 0;i<r+1;i++)
+   //A radius wider than the line is pointless; clamping keeps the sums
+   //and the weights consistent.
+   if(r>width-1)
+      r = width-1;
+
+   const int64_t total_weight = (int64_t)(2*r+1)*64+2*(int64_t)alpha;
+   if(total_weight<=0)
    {
-      sum_r+=src[s1]*alpha1+src[s1+4]*alpha;
-      sum_g+=src[s1+1]*alpha1+src[s1+5]*alpha;
-      sum_b+=src[s1+2]*alpha1+src[s1+6]*alpha;
-      sum_a+=src[s1+3]*alpha1+src[s1+7]*alpha;
-      s1+=4;
-
-      uint16_t cr = (uint16_t)(((uint64_t)sum_r*amp)/(65536*64));
-      uint16_t cg = (uint16_t)(((uint64_t)sum_g*amp)/(65536*64));
-      uint16_t cb = (uint16_t)(((uint64_t)sum_b*amp)/(65536*64));
-      uint16_t ca = (uint16_t)(((uint64_t)sum_a*amp)/(65536*64));
-      dst[d] = cr;
-      dst[d+1] = cg;
-      dst[d+2] = cb;
-      dst[d+3] = ca;
-      d+=4;
-
-      sum_r-=src[0]*(alpha+alpha1);
-      sum_g-=src[1]*(alpha+alpha1);
-      sum_b-=src[2]*(alpha+alpha1);
-      sum_a-=src[3]*(alpha+alpha1);
-      s2+=4;
-   }
-   s2 = 0;
-
-   for(int i = 0;i<width-2*r-2;i++)
-   {
-      sum_r+=src[s1]*alpha1+src[s1+4]*alpha;
-      sum_g+=src[s1+1]*alpha1+src[s1+5]*alpha;
-      sum_b+=src[s1+2]*alpha1+src[s1+6]*alpha;
-      sum_a+=src[s1+3]*alpha1+src[s1+7]*alpha;
-      s1+=4;
-
-      uint16_t cr = (uint16_t)(((uint64_t)sum_r*amp)/(65536*64));
-      uint16_t cg = (uint16_t)(((uint64_t)sum_g*amp)/(65536*64));
-      uint16_t cb = (uint16_t)(((uint64_t)sum_b*amp)/(65536*64));
-      uint16_t ca = (uint16_t)(((uint64_t)sum_a*amp)/(65536*64));
-      dst[d] = cr;
-      dst[d+1] = cg;
-      dst[d+2] = cb;
-      dst[d+3] = ca;
-      d+=4;
-
-      sum_r-=src[s2]*alpha+src[s2+4]*alpha1;
-      sum_g-=src[s2+1]*alpha+src[s2+5]*alpha1;
-      sum_b-=src[s2+2]*alpha+src[s2+6]*alpha1;
-      sum_a-=src[s2+3]*alpha+src[s2+7]*alpha1;
-      s2+=4;
+      for(int x = 0;x<width;x++)
+         for(int c = 0;c<4;c++)
+            dst[x*4+c] = src[x*4+c];
+      return;
    }
 
-   for(int i = 0;i<r+1;i++)
+   //prefix[c*(width+1)+i] = sum of channel c over [0,i)
+   if(prefix==NULL)
    {
-      sum_r+=src[(width-1)*4]*(alpha1+alpha);
-      sum_g+=src[(width-1)*4+1]*(alpha1+alpha);
-      sum_b+=src[(width-1)*4+2]*(alpha1+alpha);
-      sum_a+=src[(width-1)*4+3]*(alpha1+alpha);
+      for(int x = 0;x<width;x++)
+         for(int c = 0;c<4;c++)
+            dst[x*4+c] = src[x*4+c];
+      return;
+   }
 
-      uint16_t cr = (uint16_t)(((uint64_t)sum_r*amp)/(65536*64));
-      uint16_t cg = (uint16_t)(((uint64_t)sum_g*amp)/(65536*64));
-      uint16_t cb = (uint16_t)(((uint64_t)sum_b*amp)/(65536*64));
-      uint16_t ca = (uint16_t)(((uint64_t)sum_a*amp)/(65536*64));
-      dst[d] = cr;
-      dst[d+1] = cg;
-      dst[d+2] = cb;
-      dst[d+3] = ca;
-      d+=4;
+   for(int c = 0;c<4;c++)
+   {
+      uint64_t *p = prefix+(size_t)c*(size_t)(width+1);
+      p[0] = 0;
+      for(int x = 0;x<width;x++)
+         p[x+1] = p[x]+src[(size_t)x*4u+(size_t)c];
+   }
 
-      sum_r-=src[s2]*alpha+src[s2+4]*alpha1;
-      sum_g-=src[s2+1]*alpha+src[s2+5]*alpha1;
-      sum_b-=src[s2+2]*alpha+src[s2+6]*alpha1;
-      sum_a-=src[s2+3]*alpha+src[s2+7]*alpha1;
-      s2+=4;
+   for(int x = 0;x<width;x++)
+   {
+      int lo = x-r;
+      int hi = x+r;
+
+      for(int c = 0;c<4;c++)
+      {
+         const uint64_t *p = prefix+(size_t)c*(size_t)(width+1);
+         uint64_t window = 0;
+
+         int clo = lo<0?0:lo;
+         int chi = hi>width-1?width-1:hi;
+
+         //Pixels of the window that fall outside the line replicate the
+         //nearest border pixel.
+         if(lo<0)
+            window += (uint64_t)(-lo)*(uint64_t)src[c];
+         if(hi>width-1)
+            window += (uint64_t)(hi-(width-1))*(uint64_t)src[(size_t)(width-1)*4u+(size_t)c];
+         window += p[chi+1]-p[clo];
+
+         //Two fractional fringe taps immediately outside the full window.
+         int left_idx = x-r-1;
+         int right_idx = x+r+1;
+         if(left_idx<0)
+            left_idx = 0;
+         if(left_idx>width-1)
+            left_idx = width-1;
+         if(right_idx<0)
+            right_idx = 0;
+         if(right_idx>width-1)
+            right_idx = width-1;
+
+         uint64_t weighted = window*64u+
+            (uint64_t)alpha*((uint64_t)src[(size_t)left_idx*4u+(size_t)c]+
+                             (uint64_t)src[(size_t)right_idx*4u+(size_t)c]);
+         uint64_t value = (weighted+(uint64_t)(total_weight/2))/(uint64_t)total_weight;
+         if(value>65535u)
+            value = 65535u;
+         dst[(size_t)x*4u+(size_t)c] = (uint16_t)value;
+      }
    }
 }
 //-------------------------------------

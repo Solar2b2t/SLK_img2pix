@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "shared/color.h"
+#include "oklab.h"
 
 typedef struct
 {
@@ -16,8 +17,8 @@ typedef struct
 
 static SlkCleanupLab slk_cleanup_lab(uint32_t c)
 {
-   colorf lab = oklab_from_lsrgb(lsrgb_from_color32(c|0xff000000u));
-   SlkCleanupLab out = {lab.c[0],lab.c[1],lab.c[2]};
+   SlkOklab lab = slk_oklab_from_srgb8(c|0xff000000u);
+   SlkCleanupLab out = {lab.L,lab.a,lab.b};
    return out;
 }
 

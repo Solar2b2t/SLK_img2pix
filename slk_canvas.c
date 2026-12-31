@@ -30,7 +30,10 @@ struct SlkCanvas
    int output_h;
 
    SlkCamera camera;
-   int split;
+   //Split position is stored in world (image) space, not viewport space, so
+   //zooming and panning keep the divider locked to the same image pixel.
+   double split_x;
+   bool split_valid;
    bool compare;
    bool needs_fit;
    bool pending_restore;
@@ -53,6 +56,7 @@ struct SlkCanvas
 };
 
 static int64_t slk_canvas_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp);
+static void slk_canvas_draw_compare_divider(SlkCanvas *canvas, SlkViewport vp, int middle);
 
 static SlkViewport slk_canvas_viewport(const SlkCanvas *canvas)
 {
@@ -132,11 +136,21 @@ static void slk_canvas_set_texture(SlkCanvas *canvas, SDL_Texture **texture,
       SDL_SetTextureBlendMode(*texture,SDL_BLENDMODE_BLEND);
    }
 
-   if(SDL_UpdateTexture(*texture,NULL,pixels,(int)((size_t)width*sizeof(uint32_t))))
+   //SDL3 returns true on success. On failure the texture and its recorded
+   //size must both be dropped; otherwise the canvas reports a world size
+   //for a texture that can no longer be drawn (the old code left the new
+   //texture alive with a zero size when the first update failed).
+   if(!SDL_UpdateTexture(*texture,NULL,pixels,(int)((size_t)width*sizeof(uint32_t))))
    {
-      *texture_w = width;
-      *texture_h = height;
+      SDL_DestroyTexture(*texture);
+      *texture = NULL;
+      *texture_w = 0;
+      *texture_h = 0;
+      return;
    }
+
+   *texture_w = width;
+   *texture_h = height;
 }
 
 static void slk_canvas_notify_view(SlkCanvas *canvas)
@@ -254,7 +268,7 @@ static void slk_canvas_update_cursor(SlkCanvas *canvas, const SlkViewport *vp,
        (canvas->cursor_valid&&(floor(old_x)!=floor(canvas->cursor_x)||floor(old_y)!=floor(canvas->cursor_y)))))
       slk_canvas_request_redraw(canvas);
 
-   if(canvas->cursor_callback!=NULL&&(canvas->mapart.mask&(SLK_MAPART_COORDS|SLK_MAPART_COLOR_PICKER))!=0)
+   if(canvas->cursor_callback!=NULL&&(canvas->mapart.mask&SLK_MAPART_COORDS)!=0)
    {
       SlkMapartSample sample;
       memset(&sample,0,sizeof(sample));
@@ -313,6 +327,25 @@ static void slk_canvas_mouse_relative(const SlkCanvas *canvas, const HLH_gui_mou
    double sy = window_h>0?(double)pixel_h/(double)window_h:1.0;
    *x = (double)mouse->rel[0]*sx;
    *y = (double)mouse->rel[1]*sy;
+}
+
+//Draw the before/after comparison divider as one clean straight line.
+//A dark halo keeps the white core readable over both bright and dark images.
+static void slk_canvas_draw_compare_divider(SlkCanvas *canvas, SlkViewport vp, int middle)
+{
+   if(canvas==NULL)
+      return;
+
+   int scale = HLH_gui_get_scale();
+   if(scale<1)
+      scale = 1;
+
+   int top = vp.y;
+   int bottom = vp.y+vp.h;
+   int halo = 2*scale;
+   int white = scale;
+   HLH_gui_draw_rectangle_fill(&canvas->e,HLH_gui_rect_make(middle-halo,top,middle+halo,bottom),0xff000000);
+   HLH_gui_draw_rectangle_fill(&canvas->e,HLH_gui_rect_make(middle-white,top,middle+white,bottom),0xffffffff);
 }
 
 static int64_t slk_canvas_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, void *dp)
@@ -379,15 +412,21 @@ static int64_t slk_canvas_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, v
 
       if(split_button&&canvas->compare&&canvas->output_tex!=NULL&&in_view)
       {
-         int value = (int)((view_x*(double)2048)/(double)vp.w);
-         if(value<0)
-            value = 0;
-         if(value>2048)
-            value = 2048;
-         if(canvas->split!=value)
+         int world_w,world_h;
+         slk_canvas_world_size(canvas,&world_w,&world_h);
+         if(world_w>0)
          {
-            canvas->split = value;
-            slk_canvas_request_redraw(canvas);
+            double wx = slk_camera_view_to_world_x(vp,&canvas->camera,view_x);
+            if(wx<0.0)
+               wx = 0.0;
+            if(wx>(double)world_w)
+               wx = (double)world_w;
+            if(!canvas->split_valid||canvas->split_x!=wx)
+            {
+               canvas->split_x = wx;
+               canvas->split_valid = true;
+               slk_canvas_request_redraw(canvas);
+            }
          }
          canvas->split_drag = true;
          canvas->panning = false;
@@ -450,29 +489,55 @@ static int64_t slk_canvas_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, v
       double source_x,source_y,source_w,source_h;
       slk_canvas_source_world_rect(canvas,&source_x,&source_y,&source_w,&source_h);
 
+      //Project the world-anchored split into viewport pixels once; the same
+      //value is used for clipping and for drawing the divider/handle.
+      int split_middle = vp.x+vp.w/2;
+      if(canvas->output_tex!=NULL&&canvas->compare)
+      {
+         if(!canvas->split_valid)
+         {
+            canvas->split_x = (double)world_w*0.5;
+            canvas->split_valid = true;
+         }
+         double split_view_x = slk_camera_world_to_view_x(vp,&canvas->camera,canvas->split_x);
+         split_middle = vp.x+(int)floor(split_view_x+0.5);
+      }
+
       if(canvas->output_tex==NULL)
       {
          slk_canvas_draw_world_texture(canvas,canvas->source_tex,source_x,source_y,source_w,source_h,vp);
       }
       else if(canvas->compare)
       {
-         int middle = vp.x+(vp.w*canvas->split)/2048;
-         SDL_Rect left = {vp.x,vp.y,middle-vp.x,vp.h};
-         SDL_Rect right = {middle,vp.y,vp.x+vp.w-middle,vp.h};
-         if(left.w<1)
-            left.w = 1;
-         if(right.w<1)
-            right.w = 1;
+         int middle = split_middle;
+         if(middle<vp.x)
+            middle = vp.x;
+         if(middle>vp.x+vp.w)
+            middle = vp.x+vp.w;
 
-         SDL_SetRenderClipRect(renderer,&left);
-         slk_canvas_draw_world_texture(canvas,canvas->source_tex,source_x,source_y,source_w,source_h,vp);
-         SDL_SetRenderClipRect(renderer,&right);
-         slk_canvas_draw_world_texture(canvas,canvas->output_tex,0.0,0.0,(double)world_w,(double)world_h,vp);
-         if((canvas->mapart.mask&SLK_MAPART_REFERENCE_ALPHA)!=0&&canvas->source_tex!=NULL&&canvas->reference_alpha>0.0f)
+         if(middle>vp.x)
          {
-            SDL_SetTextureAlphaModFloat(canvas->source_tex,canvas->reference_alpha);
+            SDL_Rect left = {vp.x,vp.y,middle-vp.x,vp.h};
+            SDL_SetRenderClipRect(renderer,&left);
             slk_canvas_draw_world_texture(canvas,canvas->source_tex,source_x,source_y,source_w,source_h,vp);
-            SDL_SetTextureAlphaModFloat(canvas->source_tex,1.0f);
+            if((canvas->mapart.mask&SLK_MAPART_REFERENCE_ALPHA)!=0&&canvas->source_tex!=NULL&&canvas->reference_alpha>0.0f)
+            {
+               SDL_SetTextureAlphaModFloat(canvas->source_tex,canvas->reference_alpha);
+               slk_canvas_draw_world_texture(canvas,canvas->source_tex,source_x,source_y,source_w,source_h,vp);
+               SDL_SetTextureAlphaModFloat(canvas->source_tex,1.0f);
+            }
+         }
+         if(middle<vp.x+vp.w)
+         {
+            SDL_Rect right = {middle,vp.y,vp.x+vp.w-middle,vp.h};
+            SDL_SetRenderClipRect(renderer,&right);
+            slk_canvas_draw_world_texture(canvas,canvas->output_tex,0.0,0.0,(double)world_w,(double)world_h,vp);
+            if((canvas->mapart.mask&SLK_MAPART_REFERENCE_ALPHA)!=0&&canvas->source_tex!=NULL&&canvas->reference_alpha>0.0f)
+            {
+               SDL_SetTextureAlphaModFloat(canvas->source_tex,canvas->reference_alpha);
+               slk_canvas_draw_world_texture(canvas,canvas->source_tex,source_x,source_y,source_w,source_h,vp);
+               SDL_SetTextureAlphaModFloat(canvas->source_tex,1.0f);
+            }
          }
          SDL_SetRenderClipRect(renderer,&viewport_clip);
       }
@@ -503,22 +568,22 @@ static int64_t slk_canvas_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, v
          slk_mapart_draw(&canvas->mapart,&mapctx);
       }
 
-      SDL_SetRenderClipRect(renderer,&old_clip);
-
+      //Draw the divider while the viewport clip is still active, then
+      //restore the previous clip. Restoring an empty/zero clip with
+      //SDL_SetRenderClipRect() keeps clipping enabled with an empty region,
+      //which silently discarded the divider; a zero-area old clip means
+      //clipping was disabled, so restore it with NULL instead.
       if(canvas->compare&&canvas->output_tex!=NULL)
       {
-         int middle = vp.x+(vp.w*canvas->split)/2048;
-         int bar = 3*scale;
-         HLH_gui_draw_rectangle_fill(&canvas->e,HLH_gui_rect_make(middle-bar,vp.y,middle+bar,vp.y+vp.h),0xff000000);
-         HLH_gui_draw_rectangle_fill(&canvas->e,HLH_gui_rect_make(middle-scale,vp.y,middle+scale,vp.y+vp.h),0xffffffff);
-
-         int handle = 7*scale;
-         int cy = vp.y+vp.h/2;
-         HLH_gui_draw_rectangle_fill(&canvas->e,HLH_gui_rect_make(middle-handle,cy-handle,middle+handle,cy+handle),0xff000000);
-         HLH_gui_draw_rectangle_fill(&canvas->e,HLH_gui_rect_make(middle-handle+2*scale,cy-handle+2*scale,middle+handle-2*scale,cy+handle-2*scale),0xfff2f2f2);
-         for(int i = -1;i<=1;i++)
-            HLH_gui_draw_rectangle_fill(&canvas->e,HLH_gui_rect_make(middle-3*scale,cy+i*3*scale-scale,middle+3*scale,cy+i*3*scale+scale),0xff202020);
+         int middle = split_middle;
+         if(middle>=vp.x&&middle<=vp.x+vp.w)
+            slk_canvas_draw_compare_divider(canvas,vp,middle);
       }
+
+      if(old_clip.w>0&&old_clip.h>0)
+         SDL_SetRenderClipRect(renderer,&old_clip);
+      else
+         SDL_SetRenderClipRect(renderer,NULL);
 
       return 0;
    }
@@ -545,7 +610,8 @@ SlkCanvas *slk_canvas_create(HLH_gui_element *parent, HLH_gui_flags flags)
 
    canvas->e.type = HLH_GUI_USER+1;
    canvas->camera.zoom = 1.0;
-   canvas->split = 1024;
+   canvas->split_x = 0.0;
+   canvas->split_valid = false;
    canvas->compare = true;
    canvas->reference_alpha = 0.5f;
    canvas->needs_fit = true;
@@ -574,6 +640,7 @@ void slk_canvas_set_source(SlkCanvas *canvas, const uint32_t *pixels, int width,
       canvas->needs_fit = true;
       canvas->pending_restore = slk_viewport_record_equal_image(&canvas->saved_view,image_key,width,height);
       canvas->cursor_valid = false;
+      canvas->split_valid = false;
       slk_canvas_clear_output(canvas);
    }
 

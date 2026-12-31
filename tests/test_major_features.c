@@ -11,6 +11,7 @@
 #include "palette_builtin.h"
 #include "slk_limits.h"
 #include "shared/color.h"
+#include "oklab.h"
 
 static void test_limits(void)
 {
@@ -37,18 +38,28 @@ static void test_limits(void)
 static void test_builtin_palettes(void)
 {
    int count = slk_palette_builtin_count();
-   assert(count>=5);
+   assert(count>=7);
    uint32_t colors[256];
+   int has_flarpet = 0;
+   int has_flat_fullblock = 0;
    for(int i = 0;i<count;i++)
    {
-      assert(slk_palette_builtin_name(i)!=NULL);
+      const char *name = slk_palette_builtin_name(i);
+      assert(name!=NULL);
       assert(slk_palette_builtin_category(i)!=NULL);
+      if(strcmp(name,"Flarpet")==0)
+         has_flarpet = 1;
+      if(strcmp(name,"Flat Fullblock")==0)
+         has_flat_fullblock = 1;
       int n = slk_palette_builtin_fill(i,colors,256);
       assert(n>0&&n<=256);
       assert((colors[0]&0xff000000u)==0xff000000u);
    }
-   int map = slk_palette_builtin_fill(count-1,colors,256);
-   assert(map==183);
+   assert(has_flarpet);
+   assert(has_flat_fullblock);
+   int default_index = slk_palette_builtin_default();
+   assert(default_index>=0&&default_index<count);
+   assert(strcmp(slk_palette_builtin_name(default_index),"Flat Fullblock")==0);
 }
 
 static void test_area_sample(void)
@@ -147,6 +158,37 @@ static void test_oklab_and_atkinson(void)
    free(b.img8); free(b.img32);
 }
 
+static void test_oklab_reference(void)
+{
+   //Reference values from Björn Ottosson's Oklab test data.
+   SlkOklab white = slk_oklab_from_srgb8(color32(255,255,255,255));
+   assert(fabsf(white.L-1.0f)<0.002f);
+   assert(fabsf(white.a)<0.002f);
+   assert(fabsf(white.b)<0.002f);
+
+   SlkOklab black = slk_oklab_from_srgb8(color32(0,0,0,255));
+   assert(fabsf(black.L)<0.0001f);
+   assert(fabsf(black.a)<0.0001f);
+   assert(fabsf(black.b)<0.0001f);
+
+   //sRGB red (255,0,0) -> Oklab ~= (0.627955, 0.224863, 0.125846)
+   SlkOklab red = slk_oklab_from_srgb8(color32(255,0,0,255));
+   assert(fabsf(red.L-0.627955f)<0.002f);
+   assert(fabsf(red.a-0.224863f)<0.002f);
+   assert(fabsf(red.b-0.125846f)<0.002f);
+
+   uint32_t colors[] = {color32(120,60,200,255),color32(12,200,45,255),color32(250,250,10,255)};
+   for(size_t i = 0;i<sizeof(colors)/sizeof(colors[0]);i++)
+   {
+      SlkOklab lab = slk_oklab_from_srgb8(colors[i]);
+      uint32_t back = slk_srgb8_from_oklab(lab,color32_a(colors[i]));
+      assert(abs((int)color32_r(back)-(int)color32_r(colors[i]))<=1);
+      assert(abs((int)color32_g(back)-(int)color32_g(colors[i]))<=1);
+      assert(abs((int)color32_b(back)-(int)color32_b(colors[i]))<=1);
+      assert(color32_a(back)==color32_a(colors[i]));
+   }
+}
+
 static void test_oklab_black_and_roundtrip(void)
 {
    colorf lin = lsrgb_from_color32(color32(120,60,200,255));
@@ -172,6 +214,7 @@ int main(void)
    test_area_sample();
    test_cleanup();
    test_oklab_and_atkinson();
+   test_oklab_reference();
    test_oklab_black_and_roundtrip();
    puts("major feature tests passed");
    return 0;

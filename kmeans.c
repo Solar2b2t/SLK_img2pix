@@ -21,8 +21,9 @@ You should have received a copy of the CC0 Public Domain Dedication along with t
 //-------------------------------------
 
 //Internal includes
-#include "../external/HLH.h"
+#include "external/HLH.h"
 #include "shared/color.h"
+#include "oklab.h"
 #include "img2pixel.h"
 //-------------------------------------
 
@@ -48,14 +49,22 @@ static uint64_t rand_xor_next(rand_xor *xor);
 
 void image32_kmeans(Image32 *img, uint32_t *palette, int colors, uint64_t seed, int kmeanspp)
 {
-   if(img==NULL)
+   if(img==NULL||img->width<=0||img->height<=0)
       return;
    if(palette==NULL)
       return;
+   if(colors<1||colors>256)
+      return;
 
    uint32_t *centers = choose_centers(img,colors,seed,kmeanspp);
-   uint32_t **clusters = malloc(sizeof(*clusters)*colors);
-   memset(clusters,0,sizeof(*clusters)*colors);
+   if(centers==NULL)
+      return;
+   uint32_t **clusters = calloc((size_t)colors,sizeof(*clusters));
+   if(clusters==NULL)
+   {
+      HLH_array_free(centers);
+      return;
+   }
 
 #ifdef _OPENMP
    omp_lock_t locks[256];
@@ -76,10 +85,10 @@ void image32_kmeans(Image32 *img, uint32_t *palette, int colors, uint64_t seed, 
       int center_n = (int)HLH_array_length(centers);
       for(int c = 0;c<center_n;c++)
       {
-         colorf lab = oklab_from_lsrgb(lsrgb_from_color32(centers[c]));
-         center_lab[c][0] = lab.c[0];
-         center_lab[c][1] = lab.c[1];
-         center_lab[c][2] = lab.c[2];
+         SlkOklab lab = slk_oklab_from_srgb8(centers[c]);
+         center_lab[c][0] = lab.L;
+         center_lab[c][1] = lab.a;
+         center_lab[c][2] = lab.b;
       }
 
 #pragma omp parallel for
@@ -89,14 +98,14 @@ void image32_kmeans(Image32 *img, uint32_t *palette, int colors, uint64_t seed, 
          if(color32_a(cur)==0)
             continue;
 
-         colorf plab = oklab_from_lsrgb(lsrgb_from_color32(cur));
+         SlkOklab plab = slk_oklab_from_srgb8(cur);
          float dist_min = 1e30f;
          int min_i = 0;
          for(int c = 0;c<center_n;c++)
          {
-            float dl = plab.c[0]-center_lab[c][0];
-            float da = plab.c[1]-center_lab[c][1];
-            float db = plab.c[2]-center_lab[c][2];
+            float dl = plab.L-center_lab[c][0];
+            float da = plab.a-center_lab[c][1];
+            float db = plab.b-center_lab[c][2];
             float dist = dl*dl+da*da+db*db;
 
             if(dist<dist_min)
@@ -131,17 +140,17 @@ void image32_kmeans(Image32 *img, uint32_t *palette, int colors, uint64_t seed, 
             float w = (float)color32_a(px)/255.0f;
             if(w<=0.0f)
                continue;
-            colorf lab = oklab_from_lsrgb(lsrgb_from_color32(px));
-            sum_l += lab.c[0]*w;
-            sum_a += lab.c[1]*w;
-            sum_b += lab.c[2]*w;
+            SlkOklab lab = slk_oklab_from_srgb8(px);
+            sum_l += lab.L*w;
+            sum_a += lab.a*w;
+            sum_b += lab.b*w;
             sum_w += w;
          }
 
          if(sum_w>0.0f)
          {
-            colorf lab = {{sum_l/sum_w,sum_a/sum_w,sum_b/sum_w,1.0f}};
-            uint32_t color = color32_from_lsrgb(lsrgb_from_oklab(lab))|0xff000000u;
+            SlkOklab lab = {sum_l/sum_w,sum_a/sum_w,sum_b/sum_w};
+            uint32_t color = slk_srgb8_from_oklab(lab,0xffu);
             centers[j] = color;
             palette[j] = color;
          }
@@ -171,10 +180,18 @@ uint32_t image32_kmeans_largest(Image32 *img, uint32_t *palette, int colors, uin
       return 0xff000000;
    if(palette==NULL)
       return 0xff000000;
+   if(colors<1||colors>256)
+      return 0xff000000;
 
    uint32_t *centers = choose_centers(img,colors,seed,1);
-   uint32_t **clusters = malloc(sizeof(*clusters)*colors);
-   memset(clusters,0,sizeof(*clusters)*colors);
+   if(centers==NULL)
+      return 0xff000000;
+   uint32_t **clusters = calloc((size_t)colors,sizeof(*clusters));
+   if(clusters==NULL)
+   {
+      HLH_array_free(centers);
+      return 0xff000000;
+   }
 
    for(int i = 0;i<8;i++)
    {
@@ -186,10 +203,10 @@ uint32_t image32_kmeans_largest(Image32 *img, uint32_t *palette, int colors, uin
       int center_n = (int)HLH_array_length(centers);
       for(int c = 0;c<center_n;c++)
       {
-         colorf lab = oklab_from_lsrgb(lsrgb_from_color32(centers[c]));
-         center_lab[c][0] = lab.c[0];
-         center_lab[c][1] = lab.c[1];
-         center_lab[c][2] = lab.c[2];
+         SlkOklab lab = slk_oklab_from_srgb8(centers[c]);
+         center_lab[c][0] = lab.L;
+         center_lab[c][1] = lab.a;
+         center_lab[c][2] = lab.b;
       }
 
       for(int j = 0;j<img->width*img->height;j++)
@@ -198,14 +215,14 @@ uint32_t image32_kmeans_largest(Image32 *img, uint32_t *palette, int colors, uin
          if(color32_a(cur)==0)
             continue;
 
-         colorf plab = oklab_from_lsrgb(lsrgb_from_color32(cur));
+         SlkOklab plab = slk_oklab_from_srgb8(cur);
          float dist_min = 1e30f;
          int min_i = 0;
          for(int c = 0;c<center_n;c++)
          {
-            float dl = plab.c[0]-center_lab[c][0];
-            float da = plab.c[1]-center_lab[c][1];
-            float db = plab.c[2]-center_lab[c][2];
+            float dl = plab.L-center_lab[c][0];
+            float da = plab.a-center_lab[c][1];
+            float db = plab.b-center_lab[c][2];
             float dist = dl*dl+da*da+db*db;
 
             if(dist<dist_min)
@@ -231,17 +248,17 @@ uint32_t image32_kmeans_largest(Image32 *img, uint32_t *palette, int colors, uin
             float w = (float)color32_a(px)/255.0f;
             if(w<=0.0f)
                continue;
-            colorf lab = oklab_from_lsrgb(lsrgb_from_color32(px));
-            sum_l += lab.c[0]*w;
-            sum_a += lab.c[1]*w;
-            sum_b += lab.c[2]*w;
+            SlkOklab lab = slk_oklab_from_srgb8(px);
+            sum_l += lab.L*w;
+            sum_a += lab.a*w;
+            sum_b += lab.b*w;
             sum_w += w;
          }
 
          if(sum_w>0.0f)
          {
-            colorf lab = {{sum_l/sum_w,sum_a/sum_w,sum_b/sum_w,1.0f}};
-            centers[j] = color32_from_lsrgb(lsrgb_from_oklab(lab))|0xff000000u;
+            SlkOklab lab = {sum_l/sum_w,sum_a/sum_w,sum_b/sum_w};
+            centers[j] = slk_srgb8_from_oklab(lab,0xffu);
          }
          else
          {

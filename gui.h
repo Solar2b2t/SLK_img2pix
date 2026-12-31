@@ -25,6 +25,9 @@ typedef struct
    HLH_string path_image_input;
    HLH_string path_preset_input;
    HLH_string path_palette_input;
+   HLH_string path_image_dir;
+   HLH_string path_preset_dir;
+   HLH_string path_palette_dir;
    HLH_string path_image_output;
    HLH_string path_preset_output;
    HLH_string path_palette_output;
@@ -36,6 +39,7 @@ typedef struct
    int mapart_reference_alpha;
    int mapart_grid_origin_x;
    int mapart_grid_origin_y;
+   int theme_preset;
 }GuiSettings;
 
 #endif

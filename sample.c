@@ -465,20 +465,27 @@ static Image64 *slk_sample_cluster(const Image64 *img, int width, int height, fl
       return slk_sample_nearest(img,width,height,x_off,y_off);
    }
 
-   Image64 *out = malloc(sizeof(*out)+sizeof(*out->data)*width*height);
+   Image64 *out = calloc(1,sizeof(*out)+sizeof(*out->data)*(size_t)width*(size_t)height);
+   if(out==NULL)
+      return NULL;
    out->width = width;
    out->height = height;
 
 #pragma omp parallel
    {
-      Image32 *cluster = malloc(sizeof(*cluster)+sizeof(*cluster->data)*igrid_x*igrid_y);
-      cluster->width = igrid_x;
-      cluster->height = igrid_y;
+      Image32 *cluster = malloc(sizeof(*cluster)+sizeof(*cluster->data)*(size_t)igrid_x*(size_t)igrid_y);
+      if(cluster!=NULL)
+      {
+         cluster->width = igrid_x;
+         cluster->height = igrid_y;
+      }
       uint32_t colors[16];
 
 #pragma omp for
       for(int y = 0;y<height;y++)
       {
+         if(cluster==NULL)
+            continue;
          for(int x = 0;x<width;x++)
          {
             float dx = (float)x+x_off+0.5f;
