@@ -243,6 +243,8 @@ jobs:
           cmake -S . -B build/cmake -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="$SDL3_PREFIX;$OMP_PREFIX" \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
             -DSLK_USE_SYSTEM_SDL3=ON \
             -DSLK_BUILD_EXTENSIONS=OFF \
             -DOpenMP_C_FLAGS="-Xpreprocessor -fopenmp -I$OMP_PREFIX/include" \
@@ -257,6 +259,7 @@ jobs:
         run: |
           SDL3_DYLIB="$(brew --prefix sdl3)/lib/libSDL3.dylib" \
           LIBOMP_DYLIB="$(brew --prefix libomp)/lib/libomp.dylib" \
+          SLK_MAC_ARCH=arm64 \
           SLK_BIN_DIR="$PWD/../bin" \
             sh packaging/macos/package_macos.sh
 
@@ -270,6 +273,7 @@ jobs:
           test -x "$app/Contents/MacOS/SLK_img2pix_cmd"
           test -f "$app/Contents/Frameworks/libSDL3.dylib"
           test -f "$app/Contents/Frameworks/libomp.dylib"
+          sh packaging/macos/validate_macos_package.sh "$app"
           "$app/Contents/MacOS/SLK_img2pix_cmd" --help >/dev/null
           zipfile=$(ls dist/SLK_img2pix-*-macos-*.zip)
           test -s "$zipfile"

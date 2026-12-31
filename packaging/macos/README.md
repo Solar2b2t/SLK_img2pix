@@ -4,6 +4,12 @@ Prepared on Linux; the macOS build script and bundle layout have not been
 executed on macOS. Do not treat macOS as a supported release until built,
 launched, and tested on a clean macOS machine without Homebrew.
 
+The ARM64 app targets macOS 11.0 (Big Sur). The packaging CI build sets the
+CMake deployment target to 11.0 and validates that all bundled ARM64
+executables target exactly 11.0 and bundled dylibs do not require a later
+version. The validator also reports the deployment target read from each
+Mach-O using `vtool` or `otool`.
+
 1. On macOS, install SDL3 and libomp (for example via Homebrew), then build:
 
    ```sh
