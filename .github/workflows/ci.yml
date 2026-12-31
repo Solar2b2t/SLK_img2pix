@@ -30,7 +30,7 @@ jobs:
       - name: Install build dependencies
         run: |
           apt-get install -y --no-install-recommends \
-            build-essential cmake curl \
+            build-essential cmake curl file \
             libasound2t64 \
             libx11-6 \
             libxext6 \
@@ -149,6 +149,7 @@ jobs:
           update: true
           install: >-
             mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-libgomp
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-sdl3
@@ -171,6 +172,9 @@ jobs:
       - name: Smoke-test CLI
         run: |
           ../bin/SLK_img2pix_cmd.exe --help
+
+      - name: Verify OpenMP runtime DLL
+        run: test -f "$MINGW_PREFIX/bin/libgomp-1.dll"
 
       - name: Package Windows ZIP
         run: |
