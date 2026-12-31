@@ -283,8 +283,7 @@ corresponding source offer required by those terms.
 ## GNU libiconv
 
 The Windows UCRT64 package bundles `libiconv-2.dll`, a runtime dependency of
-SDL3, and its `libcharset-1.dll` companion.
-GNU libiconv is Copyright (C) Free Software Foundation, Inc., with
+SDL3. GNU libiconv is Copyright (C) Free Software Foundation, Inc., with
 contributions by Bruno Haible, and is distributed under the GNU Lesser General
 Public License, version 2.1 or later. The Windows ZIP includes the license
 text from the MSYS2 package as `licenses/libiconv-COPYING.LIB`.

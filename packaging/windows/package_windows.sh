@@ -64,7 +64,7 @@ else
       *) GCC_RT_DLL=libgcc_s_seh-1.dll ;;
    esac
    missing=""
-   for dll in libgomp-1.dll "$GCC_RT_DLL" libstdc++-6.dll libwinpthread-1.dll libiconv-2.dll libcharset-1.dll; do
+   for dll in libgomp-1.dll "$GCC_RT_DLL" libstdc++-6.dll libwinpthread-1.dll libiconv-2.dll; do
       if [ ! -f "$MINGW_BIN/$dll" ]; then
          missing="$missing $dll"
       fi
@@ -88,7 +88,7 @@ else
       echo "Could not find the libiconv license under $MINGW_PREFIX/share." >&2
       exit 1
    fi
-   for dll in libgomp-1.dll "$GCC_RT_DLL" libstdc++-6.dll libwinpthread-1.dll libiconv-2.dll libcharset-1.dll; do
+   for dll in libgomp-1.dll "$GCC_RT_DLL" libstdc++-6.dll libwinpthread-1.dll libiconv-2.dll; do
       cp "$MINGW_BIN/$dll" "$PKG_DIR/"
    done
    mkdir -p "$PKG_DIR/licenses"
