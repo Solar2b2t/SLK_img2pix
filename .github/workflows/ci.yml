@@ -79,6 +79,7 @@ jobs:
         run: SLK_REQUIRE_APPIMAGE=1 ./packaging/linux/package_portable.sh
 
       - name: Smoke-test packaged CLI, archive, and AppImage extraction
+        shell: bash
         run: |
           set -euo pipefail
           shopt -s nullglob
