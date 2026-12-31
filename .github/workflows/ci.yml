@@ -234,16 +234,47 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install build dependencies
+        run: brew install cmake ninja
+
+      - name: Build SDL3 for macOS 11.0
         run: |
-          brew install cmake ninja
-          HOMEBREW_MACOSX_DEPLOYMENT_TARGET=11.0 \
-          MACOSX_DEPLOYMENT_TARGET=11.0 \
-            brew install --build-from-source sdl3 libomp
+          deps="$RUNNER_TEMP/macos-dependencies"
+          mkdir -p "$deps"
+          curl --fail --location --silent --show-error \
+            https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz |
+            tar -xz -C "$deps"
+          cmake -S "$deps/SDL3-3.4.22" -B "$deps/sdl3-build" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$deps/sdl3" \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+            -DSDL_TESTS=OFF \
+            -DSDL_X11_XTEST=OFF
+          cmake --build "$deps/sdl3-build" --parallel
+          cmake --install "$deps/sdl3-build"
+
+      - name: Build OpenMP for macOS 11.0
+        run: |
+          deps="$RUNNER_TEMP/macos-dependencies"
+          curl --fail --location --silent --show-error \
+            https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/llvm-project-23.1.7.src.tar.xz |
+            tar -xJ -C "$deps"
+          cmake -S "$deps/llvm-project-23.1.7.src/runtimes" -B "$deps/openmp-build" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$deps/openmp" \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+            -DLIBOMP_INSTALL_ALIASES=OFF \
+            -DLLVM_ENABLE_RUNTIMES=openmp \
+            -DOPENMP_ENABLE_OMPT_TOOLS=OFF \
+            -DOPENMP_ENABLE_LIBOMPTARGET=OFF
+          cmake --build "$deps/openmp-build" --parallel
+          cmake --install "$deps/openmp-build"
 
       - name: Configure and build with CMake
         run: |
-          SDL3_PREFIX="$(brew --prefix sdl3)"
-          OMP_PREFIX="$(brew --prefix libomp)"
+          SDL3_PREFIX="$RUNNER_TEMP/macos-dependencies/sdl3"
+          OMP_PREFIX="$RUNNER_TEMP/macos-dependencies/openmp"
           cmake -S . -B build/cmake -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="$SDL3_PREFIX;$OMP_PREFIX" \
@@ -261,8 +292,8 @@ jobs:
 
       - name: Package macOS app ZIP
         run: |
-          SDL3_DYLIB="$(brew --prefix sdl3)/lib/libSDL3.dylib" \
-          LIBOMP_DYLIB="$(brew --prefix libomp)/lib/libomp.dylib" \
+          SDL3_DYLIB="$RUNNER_TEMP/macos-dependencies/sdl3/lib/libSDL3.dylib" \
+          LIBOMP_DYLIB="$RUNNER_TEMP/macos-dependencies/openmp/lib/libomp.dylib" \
           SLK_MAC_ARCH=arm64 \
           SLK_BIN_DIR="$PWD/../bin" \
             sh packaging/macos/package_macos.sh
