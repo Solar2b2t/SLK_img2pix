@@ -16,9 +16,16 @@ CPPFLAGS := -I$(PROJECT_ROOT)/include -I$(PROJECT_ROOT) -I$(EXT_DIR) -I$(SOFTLK)
             -I$(SOFTLK)/3rd -I$(SOFTLK)/external -I$(SDL3_PREFIX)/include
 CFLAGS := -O2 -g -std=gnu99 -fopenmp -Wall -Wextra -Wno-unused -Wno-sign-compare \
           -Wno-conversion -Wno-sign-conversion -Wno-unused-parameter -MMD -MP
+SDL3_LIBDIR := $(firstword $(wildcard \
+	$(SDL3_PREFIX)/lib/$(shell uname -m)-linux-gnu \
+	$(SDL3_PREFIX)/lib \
+	$(SDL3_PREFIX)/lib/x86_64-linux-gnu))
+ifeq ($(strip $(SDL3_LIBDIR)),)
 SDL3_LIBDIR := $(SDL3_PREFIX)/lib/x86_64-linux-gnu
+endif
 LDFLAGS := -fopenmp -L$(SDL3_LIBDIR) -Wl,-rpath-link,$(SDL3_LIBDIR) -Wl,--wrap=image64_dither
 LDLIBS := -lSDL3 -lm -lpthread -ldl
+SDL3_RUNTIME_DIR := $(abspath $(SDL3_LIBDIR))
 
 EXT_SRCS := plugin_registry.c metric_oklch.c metric_cielch.c metric_cmc.c \
             metric_cam16ucs.c shared_lab.c extension_engine.c shim.c
@@ -48,14 +55,15 @@ $(BIN_DIR)/SLK_img2pix_cmd_ext: base $(EXT_OBJS)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(BASE_COMMON) $(PROJECT_ROOT)/build/obj/src/cli/main_cmd.o $(EXT_OBJS) $(LDLIBS)
 
 test: $(EXT_BUILD)/test_metrics
-	$(EXT_BUILD)/test_metrics
+	LD_LIBRARY_PATH="$(SDL3_RUNTIME_DIR)$${LD_LIBRARY_PATH:+:$$LD_LIBRARY_PATH}" \
+		$(EXT_BUILD)/test_metrics
 
 $(EXT_BUILD)/test_metrics: $(EXT_DIR)/tests/test_metrics.c $(EXT_OBJS) \
                            $(PROJECT_ROOT)/src/core/oklab.c $(PROJECT_ROOT)/tests/test_support.c \
                            $(PROJECT_ROOT)/src/core/dither.c $(PROJECT_ROOT)/src/core/dither_adaptive.c \
                            $(SOFTLK)/shared/color.c
 	@mkdir -p $(EXT_BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $(EXT_DIR)/tests/test_metrics.c \
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $(EXT_DIR)/tests/test_metrics.c \
 		plugin_registry.c metric_oklch.c metric_cielch.c metric_cmc.c metric_cam16ucs.c \
 		shared_lab.c extension_engine.c \
 		$(PROJECT_ROOT)/src/core/oklab.c $(PROJECT_ROOT)/tests/test_support.c \
