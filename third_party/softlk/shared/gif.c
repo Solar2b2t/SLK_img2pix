@@ -75,6 +75,8 @@ int SLK_gif_write(const char *path, int width, int height,
       return 0;
    if(palette_size>256)
       palette_size = 256;
+   if(transparent_index>=palette_size)
+      transparent_index = -1;
 
    //GIF color tables must be a power of two in size, minimum 2
    int table_size = 2;
@@ -84,6 +86,9 @@ int SLK_gif_write(const char *path, int width, int height,
    int min_code_size = slk_gif_bits_for(table_size-1);
    if(min_code_size<2)
       min_code_size = 2;
+   int table_size_bits = 0;
+   for(int ts = table_size;ts>2;ts>>=1)
+      table_size_bits++;
 
    FILE *f = fopen(path,"wb");
    if(f==NULL)
@@ -95,7 +100,7 @@ int SLK_gif_write(const char *path, int width, int height,
    //Logical screen descriptor
    slk_gif_write_u16(f,(uint16_t)width);
    slk_gif_write_u16(f,(uint16_t)height);
-   uint8_t packed = (uint8_t)(0x80|((min_code_size-1)<<4)|(min_code_size-1)); //global color table follows, color resolution, table size
+   uint8_t packed = (uint8_t)(0x80|((min_code_size-1)<<4)|(table_size_bits&0x07)); //global color table follows, color resolution, table size
    fputc(packed,f);
    fputc(0,f); //background color index
    fputc(0,f); //pixel aspect ratio

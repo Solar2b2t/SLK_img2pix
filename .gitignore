@@ -6,3 +6,7 @@
 /tests/test_dither_baseline
 /tests/test_large_image
 /tests/test_major_features
+/tests/test_reliability
+/dist/
+/.kilo/
+/settings.json

@@ -1,10 +1,9 @@
 # SLK_img2pixel
 
-![anim](../screenshots/crate.gif)
+A tool for transforming images into pixel art, available as a live-preview GUI
+(`SLK_img2pix`) and a command-line tool (`SLK_img2pix_cmd`).
 
-A tool for transforming images into pixel art.
-
-# Download 
+# Download
 
 * SLK_img2pixel: [itch.io](https://captain4lk.itch.io/slk-img2pixel)
 
@@ -16,27 +15,82 @@ Here is a link to the SLK_img2pixel Discord. Feel free to pop in and make sugges
 
 * [MANUAL.md](MANUAL.md) - full usage guide, covers every tab and setting
 * [LUA_SCRIPTING.md](LUA_SCRIPTING.md) - scripting reference, for batch conversions and automation
+* [docs/BUILDING.md](docs/BUILDING.md) - source builds with the vendored SDL3/SoftLK layout
+* [docs/PACKAGING.md](docs/PACKAGING.md) - Linux package creation and unverified Windows/macOS templates
+* [docs/PLATFORM_STATUS.md](docs/PLATFORM_STATUS.md) - what has and has not been validated
 
 # Building from source
 
-* First, clone this repository: ``https://github.com/Captain4LK/SoftLK-tools.git``
+The repository vendors the SoftLK/HLH sources, Lua 5.4.7, and SDL3 3.4.2
+headers/Linux x86_64 library under `third_party/`. On Linux, a C compiler with
+OpenMP (`gcc` with `libgomp`) and GNU make are enough for the normal build.
 
-## Dependencies
+## Linux
 
-In general, I try to keep the amount of external dependencies as low as possible, but some are still needed, as listed below:
+```sh
+make -j"$(nproc)"
+```
 
-* [SDL2](https://www.libsdl.org/download-2.0.php)
+This produces `SLK_img2pix` and `SLK_img2pix_cmd` in `../bin` (the default
+`BIN_DIR`, matching the original layout; override with
+`make BIN_DIR=/path/to/bin`). The binaries link against the vendored SDL3
+headers/library; launch with the vendored runtime via:
 
-## Building
+```sh
+./scripts/run_local.sh
+# or: LD_LIBRARY_PATH=third_party/sdl3/lib/x86_64-linux-gnu ../bin/SLK_img2pix
+```
 
-* cd into SLK_img2pixels directory: ``cd SLK_img2pixel``
-* there are multiple build scripts in the folder (linux.sh, win_cross.sh, mac.sh), running these generates a makefile for building the program, to build, pipe the output into make: ``sh linux.sh | make -f -``
-* alternatively, there is a pre-generated makefile for the linux version, to compile, simply run ``make``
-* The binary can be found at the top level of the repo in the ``bin/`` directory
+The legacy Makefile generator has been updated for the vendored layout and is
+still usable:
 
-# Gallery
+```sh
+sh scripts/linux.sh | make -f -
+```
 
-![SLK_img2pixel_preview](../screenshots/SLK_img2pixel.png)
+Run the C regression tests with `make test`, build the optional color-metric
+extension overlay with `make ext`, and run its tests with `make ext-test`.
+A CMake build for GUI, CLI, extensions, and tests is also available:
+
+```sh
+cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release
+cmake --build build/cmake -j"$(nproc)"
+ctest --test-dir build/cmake --output-on-failure
+```
+
+Create a portable Linux archive with bundled SDL3/libgomp wrappers:
+
+```sh
+./packaging/linux/package_portable.sh
+# writes dist/SLK_img2pix-<version>-linux-<arch>.tar.gz
+```
+
+AppImage creation was not possible in the current environment because
+`appimagetool`/a Linux icon are not available; the portable archive is the
+verified Linux package. The vendored SDL3 runtime and binaries built here
+target Ubuntu 26.04/GLIBC 2.43, so rebuild on an older distribution if you
+need compatibility with older Linux systems.
+
+## Windows and macOS
+
+`scripts/windows.sh` and `scripts/macos.sh` have been updated to the vendored layout and
+packaging templates exist under `packaging/windows/` and `packaging/macos/`,
+but **Windows and macOS builds/packages are unverified** in this environment.
+See [docs/PLATFORM_STATUS.md](docs/PLATFORM_STATUS.md) for the release gates
+required before advertising those platforms.
+
+# Usage
+
+Launch the GUI with `./scripts/run_local.sh` (or the packaged `SLK_img2pix` wrapper).
+The command-line tool uses the same conversion engine:
+
+```sh
+../bin/SLK_img2pix_cmd --in input.png --out output.png --preset preset.json
+../bin/SLK_img2pix_cmd --script convert.lua
+```
+
+See [MANUAL.md](MANUAL.md) and [LUA_SCRIPTING.md](LUA_SCRIPTING.md) for the full
+option reference.
 
 # Changelog
 
@@ -52,6 +106,10 @@ CHANGES:
 * gif import/export (all frames), gui and cmd version
 * customizable gui color theme, with default/dark/light/pink presets
 * lua scripting support (--script for cmd version, "run script" tool for gui)
+* fixed GIF export transparency handling for opaque palette index 0
+* normalized palette/image extensions and hardened palette loading
+* new settings are stored in the per-user SDL preference directory (existing ./settings.json is still honored)
+* removed outdated QOI format advertisement (QOI is not supported)
 
 ----------------------------------------
 Version:                SLK_img2pixel 1.5 (26.04.2024)
@@ -93,7 +151,6 @@ CHANGES:
 * made empty tabs in gui unclickable
 * removed gif processing (it was basically useless anyway)
 * Options in the gui are now only shown if they actually do anything
-* Support for [qoi format](https://qoiformat.org/)
 
 ----------------------------------------
 Version:                SLK_img2pixel 1.2 (16.08.2021)

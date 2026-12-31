@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux build, test, package
+    runs-on: ${{ matrix.os }}
+    container: ubuntu:26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies and SDL3 runtime dependencies
+        run: |
+          apt-get install -y --no-install-recommends \
+            build-essential cmake libsdl3-0
+
+      - name: Build with Make
+        run: make -j"$(nproc)"
+
+      - name: Run Make tests
+        run: make test
+
+      - name: Smoke-test CLI
+        run: |
+          LD_LIBRARY_PATH="$PWD/third_party/sdl3/lib/x86_64-linux-gnu" \
+            ../bin/SLK_img2pix_cmd --help
+
+      - name: Build and test with CMake
+        run: |
+          cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/cmake -j"$(nproc)"
+          ctest --test-dir build/cmake --output-on-failure
+
+      - name: Build and test extension overlay
+        run: make ext-test
+
+      - name: Build Linux portable package
+        run: ./packaging/linux/package_portable.sh
+
+      - name: Smoke-test packaged CLI and archive
+        run: |
+          for d in dist/SLK_img2pix-*-linux-*; do
+            test -d "$d"
+            "$d/SLK_img2pix_cmd" --help
+          done
+          tar -tzf dist/SLK_img2pix-*-linux-*.tar.gz >/dev/null
+
+      - name: Upload Linux package
+        uses: actions/upload-artifact@v4
+        with:
+          name: SLK_img2pix-linux
+          path: dist/SLK_img2pix-*-linux-*.tar.gz
+          if-no-files-found: error

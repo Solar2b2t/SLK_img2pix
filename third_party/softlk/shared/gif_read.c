@@ -15,6 +15,7 @@ rest of this project - see COPYING.
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <limits.h>
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_NO_STDIO //we only ever decode from an in-memory buffer here
@@ -29,6 +30,10 @@ int SLK_gif_read_all_frames(const char *path, Image32 ***out_frames, int *out_fr
 {
    if(path==NULL||out_frames==NULL||out_frame_count==NULL)
       return 0;
+   *out_frames = NULL;
+   *out_frame_count = 0;
+   if(out_delays_cs!=NULL)
+      *out_delays_cs = NULL;
 
    FILE *f = fopen(path,"rb");
    if(f==NULL)
@@ -37,7 +42,7 @@ int SLK_gif_read_all_frames(const char *path, Image32 ***out_frames, int *out_fr
    fseek(f,0,SEEK_END);
    long file_size = ftell(f);
    fseek(f,0,SEEK_SET);
-   if(file_size<=0)
+   if(file_size<=0||file_size>INT_MAX)
    {
       fclose(f);
       return 0;
@@ -73,9 +78,26 @@ int SLK_gif_read_all_frames(const char *path, Image32 ***out_frames, int *out_fr
    }
 
    Image32 **frames = malloc(sizeof(*frames)*(size_t)layers);
+   if(frames==NULL)
+   {
+      stbi_image_free(decoded);
+      if(delays_ms!=NULL)
+         free(delays_ms);
+      return 0;
+   }
    for(int i = 0;i<layers;i++)
    {
       Image32 *img = malloc(sizeof(*img)+sizeof(*img->data)*(size_t)width*(size_t)height);
+      if(img==NULL)
+      {
+         for(int j = 0;j<i;j++)
+            free(frames[j]);
+         free(frames);
+         stbi_image_free(decoded);
+         if(delays_ms!=NULL)
+            free(delays_ms);
+         return 0;
+      }
       img->width = width;
       img->height = height;
       memcpy(img->data,decoded+(size_t)i*(size_t)width*(size_t)height*4,sizeof(*img->data)*(size_t)width*(size_t)height);
@@ -83,12 +105,19 @@ int SLK_gif_read_all_frames(const char *path, Image32 ***out_frames, int *out_fr
    }
    stbi_image_free(decoded);
 
-   *out_frames = frames;
-   *out_frame_count = layers;
-
+   int *delays_cs = NULL;
    if(out_delays_cs!=NULL)
    {
-      int *delays_cs = malloc(sizeof(*delays_cs)*(size_t)layers);
+      delays_cs = malloc(sizeof(*delays_cs)*(size_t)layers);
+      if(delays_cs==NULL)
+      {
+         for(int i = 0;i<layers;i++)
+            free(frames[i]);
+         free(frames);
+         if(delays_ms!=NULL)
+            free(delays_ms);
+         return 0;
+      }
       for(int i = 0;i<layers;i++)
       {
          //stb reports delays in milliseconds; GIF's native unit is
@@ -96,11 +125,15 @@ int SLK_gif_read_all_frames(const char *path, Image32 ***out_frames, int *out_fr
          int cs = delays_ms!=NULL?delays_ms[i]/10:10;
          delays_cs[i] = cs>0?cs:1;
       }
-      *out_delays_cs = delays_cs;
    }
 
    if(delays_ms!=NULL)
       free(delays_ms);
+
+   *out_frames = frames;
+   *out_frame_count = layers;
+   if(out_delays_cs!=NULL)
+      *out_delays_cs = delays_cs;
 
    return 1;
 }

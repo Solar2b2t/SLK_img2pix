@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=SLK_img2pixel
+Comment=Transform images into pixel art
+Exec=SLK_img2pix
+Terminal=false
+Categories=Graphics;2DGraphics;

@@ -12,7 +12,7 @@ CC ?= gcc
 SOFTLK := $(PROJECT_ROOT)/third_party/softlk
 SDL3_PREFIX := $(PROJECT_ROOT)/third_party/sdl3
 
-CPPFLAGS := -I$(PROJECT_ROOT) -I$(EXT_DIR) -I$(SOFTLK) -I$(SOFTLK)/HLH_gui \
+CPPFLAGS := -I$(PROJECT_ROOT)/include -I$(PROJECT_ROOT) -I$(EXT_DIR) -I$(SOFTLK) -I$(SOFTLK)/HLH_gui \
             -I$(SOFTLK)/3rd -I$(SOFTLK)/external -I$(SDL3_PREFIX)/include
 CFLAGS := -O2 -g -std=gnu99 -fopenmp -Wall -Wextra -Wno-unused -Wno-sign-compare \
           -Wno-conversion -Wno-sign-conversion -Wno-unused-parameter -MMD -MP
@@ -26,7 +26,7 @@ EXT_OBJS := $(patsubst %.c,$(EXT_BUILD)/%.o,$(EXT_SRCS))
 
 # Base objects are reused verbatim; the extension links a separate binary.
 # Recursive (not immediate) so a fresh build sees objects produced by `base`.
-BASE_COMMON = $(shell find $(BASE_OBJ_DIR) -name '*.o' ! -path '*/main/main.o' ! -path '*/main/main_cmd.o' 2>/dev/null)
+BASE_COMMON = $(shell find $(BASE_OBJ_DIR) -name '*.o' ! -path '*/src/gui/main.o' ! -path '*/src/cli/main_cmd.o' 2>/dev/null)
 
 .PHONY: all base clean test
 
@@ -41,25 +41,25 @@ $(EXT_BUILD)/%.o: $(EXT_DIR)/%.c
 
 $(BIN_DIR)/SLK_img2pix_ext: base $(EXT_OBJS)
 	@mkdir -p $(BIN_DIR)
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(BASE_COMMON) $(PROJECT_ROOT)/build/obj/main/main.o $(EXT_OBJS) $(LDLIBS)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(BASE_COMMON) $(PROJECT_ROOT)/build/obj/src/gui/main.o $(EXT_OBJS) $(LDLIBS)
 
 $(BIN_DIR)/SLK_img2pix_cmd_ext: base $(EXT_OBJS)
 	@mkdir -p $(BIN_DIR)
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(BASE_COMMON) $(PROJECT_ROOT)/build/obj/main/main_cmd.o $(EXT_OBJS) $(LDLIBS)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(BASE_COMMON) $(PROJECT_ROOT)/build/obj/src/cli/main_cmd.o $(EXT_OBJS) $(LDLIBS)
 
 test: $(EXT_BUILD)/test_metrics
 	$(EXT_BUILD)/test_metrics
 
 $(EXT_BUILD)/test_metrics: $(EXT_DIR)/tests/test_metrics.c $(EXT_OBJS) \
-                           $(PROJECT_ROOT)/oklab.c $(PROJECT_ROOT)/tests/test_support.c \
-                           $(PROJECT_ROOT)/dither.c $(PROJECT_ROOT)/dither_adaptive.c \
+                           $(PROJECT_ROOT)/src/core/oklab.c $(PROJECT_ROOT)/tests/test_support.c \
+                           $(PROJECT_ROOT)/src/core/dither.c $(PROJECT_ROOT)/src/core/dither_adaptive.c \
                            $(SOFTLK)/shared/color.c
 	@mkdir -p $(EXT_BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $(EXT_DIR)/tests/test_metrics.c \
 		plugin_registry.c metric_oklch.c metric_cielch.c metric_cmc.c metric_cam16ucs.c \
 		shared_lab.c extension_engine.c \
-		$(PROJECT_ROOT)/oklab.c $(PROJECT_ROOT)/tests/test_support.c \
-		$(PROJECT_ROOT)/dither.c $(PROJECT_ROOT)/dither_adaptive.c $(SOFTLK)/shared/color.c \
+		$(PROJECT_ROOT)/src/core/oklab.c $(PROJECT_ROOT)/tests/test_support.c \
+		$(PROJECT_ROOT)/src/core/dither.c $(PROJECT_ROOT)/src/core/dither_adaptive.c $(SOFTLK)/shared/color.c \
 		$(LDLIBS)
 
 clean:

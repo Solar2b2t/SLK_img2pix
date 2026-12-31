@@ -283,6 +283,7 @@ Image64 *image32to64(const Image32 *src)
    Image64 *img = malloc(sizeof(*img)+sizeof(*img->data)*src->width*src->height);
    img->width = src->width;
    img->height = src->height;
+   #pragma omp parallel for schedule(static)
    for(int i = 0;i<img->width*img->height;i++)
       img->data[i] = color32_to_64(src->data[i]);
 
