@@ -25,14 +25,23 @@ static Fixture load_ppm(const char *path)
    int w = 0, h = 0, max = 0;
    assert(fscanf(f,"%2s %d %d %d",magic,&w,&h,&max)==4);
    assert(strcmp(magic,"P6")==0&&max==255);
-   fgetc(f);
+   int delim = fgetc(f);
+   assert(delim>=0);
+   if(delim=='\r')
+   {
+      int next = fgetc(f);
+      if(next!='\n')
+         assert(next==EOF||ungetc(next,f)!=EOF);
+   }
    Fixture out = {w,h,NULL};
    out.pixels = (uint32_t *)malloc((size_t)w*(size_t)h*sizeof(uint32_t));
+   assert(out.pixels!=NULL);
    for(int i = 0;i<w*h;i++)
    {
       int r = fgetc(f);
       int g = fgetc(f);
       int b = fgetc(f);
+      assert(r>=0&&g>=0&&b>=0);
       out.pixels[i] = color32((uint8_t)r,(uint8_t)g,(uint8_t)b,255);
    }
    fclose(f);

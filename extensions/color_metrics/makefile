@@ -18,6 +18,7 @@ CFLAGS := -O2 -g -std=gnu99 -fopenmp -Wall -Wextra -Wno-unused -Wno-sign-compare
           -Wno-conversion -Wno-sign-conversion -Wno-unused-parameter -MMD -MP
 SDL3_LIBDIR := $(SDL3_PREFIX)/lib/x86_64-linux-gnu
 LDFLAGS := -fopenmp -L$(SDL3_LIBDIR) -Wl,-rpath-link,$(SDL3_LIBDIR) -Wl,--wrap=image64_dither
+TEST_LDFLAGS := -fopenmp -L$(SDL3_LIBDIR) -Wl,-rpath-link,$(SDL3_LIBDIR)
 LDLIBS := -lSDL3 -lm -lpthread -ldl
 
 EXT_SRCS := plugin_registry.c metric_oklch.c metric_cielch.c metric_cmc.c \
@@ -55,7 +56,7 @@ $(EXT_BUILD)/test_metrics: $(EXT_DIR)/tests/test_metrics.c $(EXT_OBJS) \
                            $(PROJECT_ROOT)/src/core/dither.c $(PROJECT_ROOT)/src/core/dither_adaptive.c \
                            $(SOFTLK)/shared/color.c
 	@mkdir -p $(EXT_BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $(EXT_DIR)/tests/test_metrics.c \
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(TEST_LDFLAGS) -o $@ $(EXT_DIR)/tests/test_metrics.c \
 		plugin_registry.c metric_oklch.c metric_cielch.c metric_cmc.c metric_cam16ucs.c \
 		shared_lab.c extension_engine.c \
 		$(PROJECT_ROOT)/src/core/oklab.c $(PROJECT_ROOT)/tests/test_support.c \

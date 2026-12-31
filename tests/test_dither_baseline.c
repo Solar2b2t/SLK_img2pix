@@ -44,7 +44,14 @@ static Fixture load_ppm(const char *path)
    assert(fscanf(f,"%2s %d %d %d",magic,&w,&h,&max)==4);
    assert(strcmp(magic,"P6")==0);
    assert(max==255);
-   fgetc(f);
+   int delim = fgetc(f);
+   assert(delim>=0);
+   if(delim=='\r')
+   {
+      int next = fgetc(f);
+      if(next!='\n')
+         assert(next==EOF||ungetc(next,f)!=EOF);
+   }
 
    Fixture out;
    out.w = w;
@@ -178,6 +185,9 @@ int main(int argc, char **argv)
                   {
                      char actual_line[512];
                      assert(fgets(actual_line,sizeof(actual_line),golden)!=NULL);
+                     size_t actual_len = strlen(actual_line);
+                     if(actual_len>0&&actual_line[actual_len-1]=='\r')
+                        actual_line[actual_len-1]='\0';
                      if(strcmp(actual_line,expected_line)!=0)
                      {
                         fprintf(stderr,"baseline mismatch: %s",expected_line);

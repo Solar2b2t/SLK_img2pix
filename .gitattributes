@@ -1,0 +1,6 @@
+* text=auto eol=lf
+tests/fixtures/*.ppm -text
+tests/golden/*.txt text eol=lf
+*.png binary
+*.gif binary
+*.icns binary
