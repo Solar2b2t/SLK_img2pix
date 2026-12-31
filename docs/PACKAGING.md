@@ -58,7 +58,13 @@ AppDir at `usr/bin/SLK_img2pix_cmd` after extraction. The portable archive and
 AppImage target the Ubuntu 26.04 era (GLIBC 2.43, `libFLAC.so.14`,
 `libpulsecommon-17.0.so`, etc.) and do not bundle host X11/Wayland/audio
 libraries, so they are not expected to run on older distributions such as
-Ubuntu 24.04 without rebuilding. Checksums for the Linux release artifacts are
+Ubuntu 24.04 without rebuilding. The CI Linux job installs the host runtime
+libraries required by the vendored `libSDL3.so.0`'s `DT_NEEDED` entries
+(`libasound2t64`, `libx11-6`, `libxext6`, `libxcursor1`, `libxi6`,
+`libxfixes3`, `libxrandr2`, `libxss1`, `libxtst6`, `libpulse0`, `libfribidi0`,
+`libdrm2`, `libgbm1`, `libwayland-egl1`, `libwayland-cursor0`,
+`libwayland-client0`, `libxkbcommon0`, and `libdecor-0-0`). Checksums for the
+Linux release artifacts are
 generated with:
 
 ```sh
@@ -69,8 +75,8 @@ generated with:
 
 Files: `packaging/windows/package_windows.sh`, `packaging/windows/README.md`.
 
-The CI `windows` job builds natively with MSYS2 MinGW-w64 (`gcc`, `cmake`,
-`ninja`, and the `SDL3` package), runs CTest, smoke-tests the built CLI, and
+The CI `windows` job builds natively with MSYS2 UCRT64 (`mingw-w64-ucrt-x86_64-gcc`,
+`cmake`, `ninja`, and the `SDL3` package), runs CTest, smoke-tests the built CLI, and
 invokes the packaging script with `SDL3_DLL` and `MINGW_BIN` to bundle
 `SDL3.dll` plus MinGW runtime DLLs into
 `dist/SLK_img2pix-<version>-windows-<arch>.zip` (`*-windows-*.zip` is the CI

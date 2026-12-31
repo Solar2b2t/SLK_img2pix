@@ -30,7 +30,25 @@ jobs:
       - name: Install build dependencies
         run: |
           apt-get install -y --no-install-recommends \
-            build-essential cmake curl
+            build-essential cmake curl \
+            libasound2t64 \
+            libx11-6 \
+            libxext6 \
+            libxcursor1 \
+            libxi6 \
+            libxfixes3 \
+            libxrandr2 \
+            libxss1 \
+            libxtst6 \
+            libpulse0 \
+            libfribidi0 \
+            libdrm2 \
+            libgbm1 \
+            libwayland-egl1 \
+            libwayland-cursor0 \
+            libwayland-client0 \
+            libxkbcommon0 \
+            libdecor-0-0
 
       - name: Build with Make
         run: make -j"$(nproc)"
@@ -127,14 +145,14 @@ jobs:
       - name: Set up MSYS2/MinGW-w64
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-SDL3
-            mingw-w64-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-sdl3
+            mingw-w64-ucrt-x86_64-pkgconf
             zip
             unzip
 

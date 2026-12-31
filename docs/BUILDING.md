@@ -91,10 +91,10 @@ vendored SDL3 runtime on Linux, palettes, docs, and license notices.
 ## Windows (native CI job; unverified locally)
 
 The GitHub Actions workflow builds natively on `windows-latest` with MSYS2
-MinGW-w64 (`gcc`, `cmake`, `ninja`, and the MSYS2 `SDL3` package). The CI job
-configures with `-DSLK_USE_SYSTEM_SDL3=ON -DSLK_BUILD_EXTENSIONS=OFF`, builds the
-GUI and CLI, runs CTest, smoke-tests the CLI, and creates a portable ZIP via
-`packaging/windows/package_windows.sh`.
+UCRT64 (`mingw-w64-ucrt-x86_64-gcc`, `cmake`, `ninja`, and the MSYS2 `SDL3`
+package). The CI job configures with `-DSLK_USE_SYSTEM_SDL3=ON
+-DSLK_BUILD_EXTENSIONS=OFF`, builds the GUI and CLI, runs CTest, smoke-tests the
+CLI, and creates a portable ZIP via `packaging/windows/package_windows.sh`.
 
 ```sh
 cmake -S . -B build/cmake -G Ninja \
