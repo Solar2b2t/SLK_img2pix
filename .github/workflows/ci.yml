@@ -57,7 +57,8 @@ jobs:
 
       - name: Smoke-test packaged CLI and archive
         run: |
-          for d in dist/SLK_img2pix-*-linux-*; do
+          for d in dist/SLK_img2pix-*-linux-*/; do
+            d="${d%/}"
             test -d "$d"
             "$d/SLK_img2pix_cmd" --help
           done
@@ -67,5 +68,101 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: SLK_img2pix-linux
-          path: dist/SLK_img2pix-*-linux-*.tar.gz
+          path: |
+            dist/SLK_img2pix-*-linux-*.tar.gz
+            dist/SLK_img2pix-*-linux-*.AppImage
+          if-no-files-found: warn
+
+  windows:
+    name: Windows build, test, package
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up MSYS2/MinGW-w64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-SDL3
+            mingw-w64-x86_64-pkgconf
+            zip
+
+      - name: Configure and build with CMake
+        run: |
+          cmake -S . -B build/cmake -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$MINGW_PREFIX" \
+            -DSLK_USE_SYSTEM_SDL3=ON \
+            -DSLK_BUILD_EXTENSIONS=OFF
+          cmake --build build/cmake
+
+      - name: Run CTest
+        run: ctest --test-dir build/cmake --output-on-failure
+
+      - name: Smoke-test CLI
+        run: |
+          ../bin/SLK_img2pix_cmd.exe --help
+
+      - name: Package Windows ZIP
+        run: |
+          SDL3_DLL="$MINGW_PREFIX/bin/SDL3.dll" \
+          MINGW_BIN="$MINGW_PREFIX/bin" \
+          SLK_BIN_DIR="$PWD/../bin" \
+            sh packaging/windows/package_windows.sh
+
+      - name: Upload Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: SLK_img2pix-windows
+          path: dist/SLK_img2pix-*-windows-*.zip
+          if-no-files-found: error
+
+  macos:
+    name: macOS build, test, package
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: brew install sdl3 libomp cmake ninja
+
+      - name: Configure and build with CMake
+        run: |
+          SDL3_PREFIX="$(brew --prefix sdl3)"
+          OMP_PREFIX="$(brew --prefix libomp)"
+          cmake -S . -B build/cmake -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$SDL3_PREFIX;$OMP_PREFIX" \
+            -DSLK_USE_SYSTEM_SDL3=ON \
+            -DSLK_BUILD_EXTENSIONS=OFF \
+            -DOpenMP_C_FLAGS="-Xpreprocessor -fopenmp -I$OMP_PREFIX/include" \
+            -DOpenMP_C_LIB_NAMES=omp \
+            -DOpenMP_omp_LIBRARY="$OMP_PREFIX/lib/libomp.dylib"
+          cmake --build build/cmake
+
+      - name: Run CTest
+        run: ctest --test-dir build/cmake --output-on-failure
+
+      - name: Package macOS app ZIP
+        run: |
+          SDL3_DYLIB="$(brew --prefix sdl3)/lib/libSDL3.dylib" \
+          LIBOMP_DYLIB="$(brew --prefix libomp)/lib/libomp.dylib" \
+          SLK_BIN_DIR="$PWD/../bin" \
+            sh packaging/macos/package_macos.sh
+
+      - name: Upload macOS package
+        uses: actions/upload-artifact@v4
+        with:
+          name: SLK_img2pix-macos
+          path: dist/SLK_img2pix-*-macos-*.zip
           if-no-files-found: error

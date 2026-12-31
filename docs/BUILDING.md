@@ -88,13 +88,58 @@ optional parts with `-DSLK_BUILD_TESTS=OFF` or `-DSLK_BUILD_EXTENSIONS=OFF`.
 `cmake --install build/cmake --prefix /some/prefix` installs the GUI/CLI, the
 vendored SDL3 runtime on Linux, palettes, docs, and license notices.
 
-## Windows and macOS (unverified)
+## Windows (native CI job; unverified locally)
 
-`scripts/macos.sh`, `scripts/windows.sh`, and the packaging scripts under `packaging/` were
-prepared but could not be run on native Windows/macOS hosts here. They require
-platform SDL3 binaries/libraries and are not tested. See
-[`PLATFORM_STATUS.md`](PLATFORM_STATUS.md) and the packaging READMEs for the
-expected steps and remaining release gates.
+The GitHub Actions workflow builds natively on `windows-latest` with MSYS2
+MinGW-w64 (`gcc`, `cmake`, `ninja`, and the MSYS2 `SDL3` package). The CI job
+configures with `-DSLK_USE_SYSTEM_SDL3=ON -DSLK_BUILD_EXTENSIONS=OFF`, builds the
+GUI and CLI, runs CTest, smoke-tests the CLI, and creates a portable ZIP via
+`packaging/windows/package_windows.sh`.
+
+```sh
+cmake -S . -B build/cmake -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$MINGW_PREFIX" \
+  -DSLK_USE_SYSTEM_SDL3=ON -DSLK_BUILD_EXTENSIONS=OFF
+cmake --build build/cmake
+ctest --test-dir build/cmake --output-on-failure
+SDL3_DLL="$MINGW_PREFIX/bin/SDL3.dll" MINGW_BIN="$MINGW_PREFIX/bin" \
+  sh packaging/windows/package_windows.sh
+```
+
+On Windows, CMake marks the GUI as a Windows-subsystem executable and links
+`SDL3::SDL3main`; CMake runtime outputs go to `../bin` for packaging discovery.
+The `scripts/windows.sh` generator remains an alternative unverified path.
+**These native Windows builds and packages are unverified locally.**
+
+## macOS (native CI job; unverified locally)
+
+The GitHub Actions workflow builds natively on `macos-latest` with Homebrew
+`SDL3`, `libomp`, `cmake`, and `ninja`, runs CTest, and packages a signed-ad-hoc
+`.app` bundle with bundled `libSDL3.dylib`/`libomp.dylib` and rewritten install
+names.
+
+```sh
+brew install sdl3 libomp cmake ninja
+SDL3_PREFIX="$(brew --prefix sdl3)"
+OMP_PREFIX="$(brew --prefix libomp)"
+cmake -S . -B build/cmake -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$SDL3_PREFIX;$OMP_PREFIX" \
+  -DSLK_USE_SYSTEM_SDL3=ON -DSLK_BUILD_EXTENSIONS=OFF \
+  -DOpenMP_C_FLAGS="-Xpreprocessor -fopenmp -I$OMP_PREFIX/include" \
+  -DOpenMP_C_LIB_NAMES=omp \
+  -DOpenMP_omp_LIBRARY="$OMP_PREFIX/lib/libomp.dylib"
+cmake --build build/cmake
+ctest --test-dir build/cmake --output-on-failure
+SDL3_DYLIB="$SDL3_PREFIX/lib/libSDL3.dylib" \
+LIBOMP_DYLIB="$OMP_PREFIX/lib/libomp.dylib" \
+  sh packaging/macos/package_macos.sh
+```
+
+CMake runtime outputs go to `../bin` so the macOS packaging script can find
+them. `scripts/macos.sh` remains an alternative unverified path.
+**These native macOS builds and packages are unverified locally.**
 
 ## Licensing
 

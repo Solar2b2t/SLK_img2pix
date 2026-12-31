@@ -5,3 +5,4 @@ Comment=Transform images into pixel art
 Exec=SLK_img2pix
 Terminal=false
 Categories=Graphics;2DGraphics;
+Icon=SLK_img2pix

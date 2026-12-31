@@ -58,26 +58,32 @@ cmake --build build/cmake -j"$(nproc)"
 ctest --test-dir build/cmake --output-on-failure
 ```
 
-Create a portable Linux archive with bundled SDL3/libgomp wrappers:
+Create a portable Linux archive and AppImage with bundled SDL3/libgomp wrappers:
 
 ```sh
 ./packaging/linux/package_portable.sh
 # writes dist/SLK_img2pix-<version>-linux-<arch>.tar.gz
+# and   dist/SLK_img2pix-<version>-linux-<arch>.AppImage
 ```
 
-AppImage creation was not possible in the current environment because
-`appimagetool`/a Linux icon are not available; the portable archive is the
-verified Linux package. The vendored SDL3 runtime and binaries built here
+The Linux icon `packaging/linux/SLK_img2pix.png` is generated from the existing
+macOS icon. If `appimagetool` is missing, the packaging script downloads it to
+`/tmp` with `curl`. Running an AppImage directly requires FUSE; without FUSE use
+`--appimage-extract-and-run`. The vendored SDL3 runtime and binaries built here
 target Ubuntu 26.04/GLIBC 2.43, so rebuild on an older distribution if you
 need compatibility with older Linux systems.
 
 ## Windows and macOS
 
-`scripts/windows.sh` and `scripts/macos.sh` have been updated to the vendored layout and
-packaging templates exist under `packaging/windows/` and `packaging/macos/`,
-but **Windows and macOS builds/packages are unverified** in this environment.
-See [docs/PLATFORM_STATUS.md](docs/PLATFORM_STATUS.md) for the release gates
-required before advertising those platforms.
+GitHub Actions now includes native `windows-latest` (MSYS2 MinGW-w64 with the
+SDL3 package) and `macos-latest` (Homebrew SDL3/libomp) build, CTest, and
+packaging jobs producing a Windows `.zip` and a macOS `.app` `.zip`. These jobs
+use CMake and are **unverified locally** in this Linux environment; see
+[docs/BUILDING.md](docs/BUILDING.md),
+[docs/PACKAGING.md](docs/PACKAGING.md), and
+[docs/PLATFORM_STATUS.md](docs/PLATFORM_STATUS.md) for details and remaining
+release gates. `scripts/windows.sh` and `scripts/macos.sh` remain available as
+alternative generators.
 
 # Usage
 

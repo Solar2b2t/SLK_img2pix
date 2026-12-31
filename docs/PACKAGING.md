@@ -25,37 +25,56 @@ dist/SLK_img2pix-<version>-linux-<arch>/
 ```
 
 and a compressed archive `dist/SLK_img2pix-<version>-linux-<arch>.tar.gz`.
-Override values with `SLK_VERSION`, `SLK_DIST_DIR`, `SLK_BIN_DIR`, or pass
-`--output DIR`/`--version VERSION`. `--no-appimage` skips the optional
-AppImage check.
+The same script also builds `dist/SLK_img2pix-<version>-linux-<arch>.AppImage`
+from an `AppDir` containing the GUI/CLI, bundled SDL3/libgomp, the desktop
+entry, palettes, docs, and the Linux icon `packaging/linux/SLK_img2pix.png`
+(generated from `resources/macos/icon.icns`). Override values with
+`SLK_VERSION`, `SLK_DIST_DIR`, `SLK_BIN_DIR`, or pass `--output DIR`/
+`--version VERSION`. `--no-appimage` skips AppImage generation.
 
-AppImage output is prepared conditionally, but this environment does not
-provide `appimagetool` or a Linux icon, so no AppImage was produced or tested.
-The portable archive is the delivered Linux package. System X11/Wayland/audio
-libraries are still expected from the host distribution (the vendored
-`libSDL3.so.0` lists them as dependencies); the package does not bundle those
-transitive system libraries. The vendored SDL3 binary and the binaries built
-here target the Ubuntu 26.04 era (GLIBC 2.43, `libFLAC.so.14`,
-`libpulsecommon-17.0.so`, etc.), so this archive is not expected to run on
-older distributions such as Ubuntu 24.04; rebuild on an older toolchain for
-that target.
+`appimagetool` is not a repository dependency. If it is not on `PATH`, the
+script downloads the official `appimagetool-<arch>.AppImage` from the AppImage
+continuous release into `/tmp` with `curl`. AppImages normally require FUSE to
+run directly; on systems without FUSE (or in containers) use
+`--appimage-extract-and-run`, for example:
 
-## Windows template (UNVERIFIED)
+```sh
+# extract instead of running directly when FUSE is unavailable
+./dist/SLK_img2pix-1.6-linux-x86_64.AppImage --appimage-extract
+./squashfs-root/usr/bin/SLK_img2pix_cmd --help
+# or run the GUI through the embedded runtime
+./dist/SLK_img2pix-1.6-linux-x86_64.AppImage --appimage-extract-and-run
+```
+
+The AppImage's default entry point is the GUI; the CLI is available inside the
+AppDir at `usr/bin/SLK_img2pix_cmd` after extraction. The portable archive and
+AppImage target the Ubuntu 26.04 era (GLIBC 2.43, `libFLAC.so.14`,
+`libpulsecommon-17.0.so`, etc.) and do not bundle host X11/Wayland/audio
+libraries, so they are not expected to run on older distributions such as
+Ubuntu 24.04 without rebuilding.
+
+## Windows ZIP (native CI build; UNVERIFIED locally)
 
 Files: `packaging/windows/package_windows.sh`, `packaging/windows/README.md`.
 
-Expects prebuilt Windows executables plus `SDL3_DLL` and optional MinGW runtime
-DLLs. It stages a portable directory and ZIP. It has not been executed with a
-Windows toolchain or on Windows; code signing/installer generation is not
+The CI `windows` job builds natively with MSYS2 MinGW-w64 (`gcc`, `cmake`,
+`ninja`, and the `SDL3` package), runs CTest, and invokes the packaging script
+with `SDL3_DLL` and `MINGW_BIN` to bundle `SDL3.dll` plus MinGW runtime DLLs
+into a portable ZIP. It has not been executed locally in this Linux
+environment; treat the Windows artifact as CI-built and unverified until a
+clean-VM launch check is done. Code signing and installer generation are not
 implemented.
 
-## macOS template (UNVERIFIED)
+## macOS app ZIP (native CI build; UNVERIFIED locally)
 
 Files: `packaging/macos/package_macos.sh`, `packaging/macos/README.md`.
 
-Expects a macOS build and optionally `SDL3_DYLIB`/`LIBOMP_DYLIB`. It stages a
-`.app` bundle with a launcher wrapper and creates a `.tar.gz`. It has not been
-executed on macOS; signing, notarization, universal binaries, and clean-Mac
+The CI `macos` job builds natively with Homebrew `sdl3`/`libomp` and CMake,
+runs CTest, and packages an `.app` bundle. The script bundles
+`libSDL3.dylib`/`libomp.dylib`, rewrites install names to `@rpath`, adds the
+Frameworks rpath, ad-hoc signs the bundle unless `SLK_CODESIGN_IDENTITY` is
+set, and writes both `.zip` and `.tar.gz`. It has not been executed locally on
+macOS; developer ID signing, notarization, universal binaries, and clean-Mac
 verification remain open.
 
 ## Release gates before public distribution

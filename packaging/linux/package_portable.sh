@@ -1,9 +1,9 @@
 #!/bin/sh
 # Build a portable Linux x86_64/architecture archive for SLK_img2pixel.
 #
-# This environment provides tar/zip but not appimagetool/linuxdeploy, so a
-# relocatable .tar.gz is the primary verified Linux package. If appimagetool
-# and a Linux icon are later added, an AppImage can be produced optionally.
+# Produces a relocatable .tar.gz and an AppImage. If appimagetool is not on
+# PATH it is downloaded to /tmp; the download is not added as a repository
+# dependency. Pass --no-appimage to skip AppImage generation.
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
@@ -101,6 +101,10 @@ if [ -d "$ROOT/docs" ]; then
    cp -R "$ROOT/docs/." "$PKG_DIR/share/doc/SLK_img2pixel/"
 fi
 cp "$ROOT/packaging/linux/SLK_img2pix.desktop" "$PKG_DIR/share/applications/"
+if [ -f "$ROOT/packaging/linux/SLK_img2pix.png" ]; then
+   mkdir -p "$PKG_DIR/share/icons/hicolor/512x512/apps"
+   cp "$ROOT/packaging/linux/SLK_img2pix.png" "$PKG_DIR/share/icons/hicolor/512x512/apps/SLK_img2pix.png"
+fi
 
 TARBALL="$OUTPUT_DIR/$PKG_NAME.tar.gz"
 tar -C "$OUTPUT_DIR" -czf "$TARBALL" "$PKG_NAME"
@@ -108,10 +112,35 @@ tar -C "$OUTPUT_DIR" -czf "$TARBALL" "$PKG_NAME"
 echo "Portable package: $TARBALL"
 
 if [ "$MAKE_APPIMAGE" -eq 1 ]; then
-   if command -v appimagetool >/dev/null 2>&1 && [ -f "$ROOT/packaging/linux/SLK_img2pix.png" ]; then
+   ICON="$ROOT/packaging/linux/SLK_img2pix.png"
+   APPIMAGETOOL="${APPIMAGETOOL:-}"
+   if [ -z "$APPIMAGETOOL" ] && command -v appimagetool >/dev/null 2>&1; then
+      APPIMAGETOOL=$(command -v appimagetool)
+   fi
+   if [ -z "$APPIMAGETOOL" ]; then
+      case "$ARCH" in
+         x86_64|amd64) TOOL_ARCH=x86_64 ;;
+         aarch64|arm64) TOOL_ARCH=aarch64 ;;
+         *) TOOL_ARCH="$ARCH" ;;
+      esac
+      APPIMAGETOOL="/tmp/appimagetool-${TOOL_ARCH}.AppImage"
+      if [ ! -x "$APPIMAGETOOL" ]; then
+         if command -v curl >/dev/null 2>&1; then
+            echo "Downloading appimagetool to $APPIMAGETOOL"
+            curl -fsSL --retry 3 -o "$APPIMAGETOOL" \
+               "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${TOOL_ARCH}.AppImage" || \
+               rm -f "$APPIMAGETOOL"
+            chmod +x "$APPIMAGETOOL" 2>/dev/null || true
+         fi
+      fi
+   fi
+
+   if [ -f "$ICON" ] && [ -n "$APPIMAGETOOL" ] && [ -x "$APPIMAGETOOL" ]; then
       APPDIR="$OUTPUT_DIR/SLK_img2pix.AppDir"
       rm -rf "$APPDIR"
-      mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/share"
+      mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/share" \
+               "$APPDIR/usr/share/applications" \
+               "$APPDIR/usr/share/icons/hicolor/512x512/apps"
       cp "$PKG_DIR/bin/SLK_img2pix" "$PKG_DIR/bin/SLK_img2pix_cmd" "$APPDIR/usr/bin/"
       cp "$PKG_DIR/lib/"* "$APPDIR/usr/lib/"
       cp -R "$PKG_DIR/share/." "$APPDIR/usr/share/"
@@ -123,14 +152,20 @@ export LD_LIBRARY_PATH
 exec "$HERE/usr/bin/SLK_img2pix" "$@"
 APPRUN
       chmod +x "$APPDIR/AppRun"
-      cp "$ROOT/packaging/linux/SLK_img2pix.desktop" "$APPDIR/"
-      cp "$ROOT/packaging/linux/SLK_img2pix.png" "$APPDIR/"
-      if appimagetool "$APPDIR" "$OUTPUT_DIR/$PKG_NAME.AppImage"; then
-         echo "AppImage package: $OUTPUT_DIR/$PKG_NAME.AppImage"
+      cp "$ROOT/packaging/linux/SLK_img2pix.desktop" "$APPDIR/SLK_img2pix.desktop"
+      cp "$ROOT/packaging/linux/SLK_img2pix.desktop" "$APPDIR/usr/share/applications/SLK_img2pix.desktop"
+      cp "$ICON" "$APPDIR/SLK_img2pix.png"
+      cp "$ICON" "$APPDIR/.DirIcon"
+      cp "$ICON" "$APPDIR/usr/share/icons/hicolor/512x512/apps/SLK_img2pix.png"
+      APPIMAGE="$OUTPUT_DIR/$PKG_NAME.AppImage"
+      rm -f "$APPIMAGE"
+      if ARCH="$ARCH" "$APPIMAGETOOL" --appimage-extract-and-run "$APPDIR" "$APPIMAGE" || \
+         ARCH="$ARCH" APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" "$APPDIR" "$APPIMAGE"; then
+         echo "AppImage package: $APPIMAGE"
       else
          echo "appimagetool failed; portable archive is still available." >&2
       fi
    else
-      echo "appimagetool/Linux icon not available; skipped AppImage (portable archive is usable)."
+      echo "appimagetool or Linux icon not available; skipped AppImage (portable archive is usable)."
    fi
 fi
