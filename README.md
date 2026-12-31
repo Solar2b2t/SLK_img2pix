@@ -1,8 +1,8 @@
 # SLK_img2pix
 
-**A fast, feature-rich image-to-pixel-art converter designed for Minecraft map art.**
+**A fast, feature-rich image-to-pixel-art converter designed for Mapar.**
 
-SLK_img2pix is a fork of [SLK_Img2pix](https://github.com/Captain4LK/SLK_Img2pix) by Captain4LK, extended with new features, improved palettes, additional colour-distance algorithms and performance optimizations.
+SLK_img2pix is a fork of [SLK_Img2pix](https://github.com/Captain4LK/SLK_Img2pix) by Captain4LK, extended with new features, improved palettes, additional colour-distance algorithms, and performance optimizations.
 
 ## Features
 
