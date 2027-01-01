@@ -1,8 +1,8 @@
-# SLR_img2pix
+# SLK_img2pix (Solars Edition)
 
 **A fast, feature-rich image-to-pixel-art converter designed for Mapar.**
 
-SLR_img2pix is a fork of [SLK_Img2pix](https://github.com/Captain4LK/SLK_Img2pix) by Captain4LK, extended with new features, improved palettes, additional colour-distance algorithms, and performance optimizations.
+SLK_img2pix (Solars Edition) is a fork of [SLK_Img2pix](https://github.com/Captain4LK/SLK_Img2pix) by Captain4LK, extended with new features, improved palettes, additional colour-distance algorithms, and performance optimizations.
 
 ## Features
 
@@ -21,7 +21,7 @@ SLR_img2pix is a fork of [SLK_Img2pix](https://github.com/Captain4LK/SLK_Img2pix
 
 ## Downloads
 
-**[Download the latest release](https://github.com/Solar2b2t/SLR_img2pix/releases)**
+**[Download the latest release](https://github.com/Solar2b2t/SLK_img2pix/releases)**
 
 | Platform | Architecture | Package |
 |---|---|---|
@@ -33,7 +33,7 @@ macOS builds are currently unsigned and not notarized. Native execution has not 
 
 ## Original project
 
-This project is a fork of [SLK_Img2pix](https://github.com/Captain4LK/SLK_Img2pix), originally created by **Captain4LK**.
+This project is a fork of [SLK_Img2pix](https://github.com/Captain4LK/SLK_Img2pix),created by **Captain4LK**.
 
 The original project provided the foundation for this version. This fork focuses on expanding conversion options, improving palettes and performance, and making the application more versatile for map-art creation.
 
