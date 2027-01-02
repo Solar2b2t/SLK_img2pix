@@ -9,10 +9,17 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <direct.h>
+#include <errno.h>
 #else
 #include <unistd.h>
+#include <sys/stat.h>
+#include <errno.h>
 #endif
 
+#include <stdbool.h>
+
+#include "HLH/HLH_base.h"
 #include "img2pixel.h"
 #include "shared/color.h"
 #include "shared/gif.h"
@@ -94,6 +101,60 @@ static void make_temp_path(char *out,size_t out_size,const char *suffix)
    snprintf(out,out_size,"%s%s",tmpl,suffix);
 #endif
 }
+
+#ifdef _WIN32
+static int test_mkdir_utf8(const char *path)
+{
+   int len = MultiByteToWideChar(CP_UTF8,0,path,-1,NULL,0);
+   assert(len>0);
+   wchar_t *wpath = malloc(sizeof(*wpath)*(size_t)len);
+   assert(wpath!=NULL);
+   MultiByteToWideChar(CP_UTF8,0,path,-1,wpath,len);
+   int result = _wmkdir(wpath);
+   int err = errno;
+   free(wpath);
+   return (result==0||err==EEXIST)?0:-1;
+}
+
+static int test_remove_utf8(const char *path)
+{
+   int len = MultiByteToWideChar(CP_UTF8,0,path,-1,NULL,0);
+   assert(len>0);
+   wchar_t *wpath = malloc(sizeof(*wpath)*(size_t)len);
+   assert(wpath!=NULL);
+   MultiByteToWideChar(CP_UTF8,0,path,-1,wpath,len);
+   int result = _wremove(wpath);
+   free(wpath);
+   return result==0?0:-1;
+}
+
+static int test_rmdir_utf8(const char *path)
+{
+   int len = MultiByteToWideChar(CP_UTF8,0,path,-1,NULL,0);
+   assert(len>0);
+   wchar_t *wpath = malloc(sizeof(*wpath)*(size_t)len);
+   assert(wpath!=NULL);
+   MultiByteToWideChar(CP_UTF8,0,path,-1,wpath,len);
+   int result = _wrmdir(wpath);
+   free(wpath);
+   return result==0?0:-1;
+}
+#else
+static int test_mkdir_utf8(const char *path)
+{
+   return (mkdir(path,0700)==0||errno==EEXIST)?0:-1;
+}
+
+static int test_remove_utf8(const char *path)
+{
+   return remove(path)==0?0:-1;
+}
+
+static int test_rmdir_utf8(const char *path)
+{
+   return rmdir(path)==0?0:-1;
+}
+#endif
 
 static void test_palette_clamp(void)
 {
@@ -433,6 +494,76 @@ static void test_gif_transparency(void)
    remove(path);
 }
 
+static void test_unicode_fopen_and_png_paths(void)
+{
+   uint8_t rgba[8] = {255,0,0,255, 0,255,0,128};
+   int png_size = 0;
+   char *png_bytes = rpng_save_image_to_memory((const char *)rgba,2,1,4,8,&png_size);
+   assert(png_bytes!=NULL&&png_size>0);
+
+   char root[512];
+   make_temp_path(root,sizeof(root),"");
+   assert(test_mkdir_utf8(root)==0);
+
+   char chinese_dir[768];
+   snprintf(chinese_dir,sizeof(chinese_dir),"%s/中文目录",root);
+   assert(test_mkdir_utf8(chinese_dir)==0);
+
+   char accent_dir[768];
+   snprintf(accent_dir,sizeof(accent_dir),"%s/café_naïve",root);
+   assert(test_mkdir_utf8(accent_dir)==0);
+
+   char chinese_path[1024];
+   snprintf(chinese_path,sizeof(chinese_path),"%s/测试图像.png",chinese_dir);
+   char accented_path[1024];
+   snprintf(accented_path,sizeof(accented_path),"%s/résumé.png",accent_dir);
+   char ascii_path[768];
+   snprintf(ascii_path,sizeof(ascii_path),"%s/ascii.png",root);
+   char invalid_path[1024];
+   snprintf(invalid_path,sizeof(invalid_path),"%s/不存在目录/missing.png",root);
+
+   const char *paths[] = {chinese_path,accented_path,ascii_path};
+   for(size_t i = 0;i<sizeof(paths)/sizeof(paths[0]);i++)
+   {
+      FILE *f = HLH_fopen(paths[i],"wb");
+      assert(f!=NULL);
+      assert(fwrite(png_bytes,1,(size_t)png_size,f)==(size_t)png_size);
+      assert(fclose(f)==0);
+
+      f = HLH_fopen(paths[i],"rb");
+      assert(f!=NULL);
+      assert(fseek(f,0,SEEK_END)==0);
+      long file_size = ftell(f);
+      assert(file_size==png_size);
+      assert(fseek(f,0,SEEK_SET)==0);
+
+      char *read_back = malloc((size_t)file_size+1);
+      assert(read_back!=NULL);
+      assert(fread(read_back,1,(size_t)file_size,f)==(size_t)file_size);
+      assert(fclose(f)==0);
+      read_back[file_size] = '\0';
+      assert(memcmp(read_back,png_bytes,(size_t)file_size)==0);
+
+      int width = 0,height = 0,channels = 0,bit_depth = 0;
+      char *decoded = rpng_load_image_from_memory(read_back,&width,&height,&channels,&bit_depth);
+      assert(decoded!=NULL);
+      assert(width==2&&height==1&&channels==4&&bit_depth==8);
+      assert(memcmp(decoded,rgba,sizeof(rgba))==0);
+      free(decoded);
+      free(read_back);
+   }
+
+   assert(HLH_fopen(invalid_path,"rb")==NULL);
+   assert(HLH_fopen(invalid_path,"wb")==NULL);
+
+   for(size_t i = 0;i<sizeof(paths)/sizeof(paths[0]);i++)
+      assert(test_remove_utf8(paths[i])==0);
+   assert(test_rmdir_utf8(accent_dir)==0);
+   assert(test_rmdir_utf8(chinese_dir)==0);
+   assert(test_rmdir_utf8(root)==0);
+   free(png_bytes);
+}
+
 int main(void)
 {
    test_palette_clamp();
@@ -443,6 +574,7 @@ int main(void)
    test_gamma_hardening();
    test_png_alpha();
    test_gif_transparency();
+   test_unicode_fopen_and_png_paths();
    puts("reliability tests passed");
    return 0;
 }

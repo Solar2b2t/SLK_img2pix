@@ -14,7 +14,7 @@ $CC $CFLAGS tests/test_dither_adaptive.c tests/test_support.c src/core/dither.c 
 $CC $CFLAGS tests/test_major_features.c tests/test_support.c src/core/sample.c src/core/kmeans.c src/core/dither.c src/core/dither_adaptive.c src/core/cleanup.c src/core/palette_builtin.c src/core/slk_limits.c "$COLOR" src/core/oklab.c $LIBS -o tests/test_major_features
 $CC $CFLAGS tests/test_large_image.c tests/test_support.c src/core/sample.c src/core/kmeans.c src/core/dither.c src/core/dither_adaptive.c src/core/slk_limits.c "$COLOR" src/core/oklab.c $LIBS -o tests/test_large_image
 $CC $CFLAGS -Wall -Wextra -Iinclude -I. src/gui/slk_camera.c tests/test_camera.c $LIBS -o tests/test_camera
-$CC $CFLAGS tests/test_reliability.c tests/test_support.c src/core/hscb.c src/core/sharp.c src/core/blur.c src/core/gamma.c src/core/palette.c "$SOFTLK/shared/png.c" "$SOFTLK/shared/gif.c" "$SOFTLK/shared/gif_read.c" "$COLOR" $LIBS -o tests/test_reliability
+$CC $CFLAGS tests/test_reliability.c tests/test_support.c src/core/hscb.c src/core/sharp.c src/core/blur.c src/core/gamma.c src/core/palette.c "$SOFTLK/HLH/HLH_base_all.c" "$SOFTLK/shared/png.c" "$SOFTLK/shared/gif.c" "$SOFTLK/shared/gif_read.c" "$COLOR" $LIBS -o tests/test_reliability
 
 ./tests/test_dither_baseline
 ./tests/test_dither_adaptive

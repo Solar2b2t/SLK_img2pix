@@ -194,6 +194,7 @@ if(SLK_BUILD_TESTS)
       slk_add_test(test_reliability
          tests/test_reliability.c tests/test_support.c
          src/core/hscb.c src/core/sharp.c src/core/blur.c src/core/gamma.c src/core/palette.c
+         "${SLK_SOFTLK_ROOT}/HLH/HLH_base_all.c"
          "${SLK_SOFTLK_ROOT}/shared/png.c"
          "${SLK_SOFTLK_ROOT}/shared/gif.c"
          "${SLK_SOFTLK_ROOT}/shared/gif_read.c"

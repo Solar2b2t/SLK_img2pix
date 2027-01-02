@@ -15,8 +15,10 @@ You should have received a copy of the CC0 Public Domain Dedication along with t
 #include <string.h>
 #include <time.h>
 #include <stdbool.h>
+#include <limits.h>
 
 #include "external/cute_files.h"
+#include "external/stb_image.h"
 
 #include "HLH/HLH_base.h"
 #include "HLH/HLH_path.h"
@@ -1341,6 +1343,19 @@ static void gui_report_save_error(const char *what, const char *path)
                             window_root!=NULL?window_root->sdl_window:NULL);
 }
 
+static void gui_report_load_error(const char *what, const char *path)
+{
+   char message[1024];
+   if(path!=NULL&&path[0]!='\0')
+      snprintf(message,sizeof(message),"Failed to load %s:\n%s",what!=NULL?what:"file",path);
+   else
+      snprintf(message,sizeof(message),"Failed to load %s.",what!=NULL?what:"file");
+
+   fprintf(stderr,"%s\n",message);
+   SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"SLK_img2pixel load error",message,
+                            window_root!=NULL?window_root->sdl_window:NULL);
+}
+
 static int gui_alpha_threshold(void)
 {
    int threshold = dither_config.alpha_threshold;
@@ -1487,6 +1502,120 @@ static void gui_input_gif_free(void)
    gui_input_gif_frame_count = 1;
 }
 
+//UTF-8-aware GIF reader matching third_party/softlk/shared/gif_read.c,
+//so Unicode paths work on Windows without modifying the vendored copy
+static int gui_gif_read_all_frames(const char *path, Image32 ***out_frames, int *out_frame_count, int **out_delays_cs)
+{
+   if(path==NULL||out_frames==NULL||out_frame_count==NULL)
+      return 0;
+   *out_frames = NULL;
+   *out_frame_count = 0;
+   if(out_delays_cs!=NULL)
+      *out_delays_cs = NULL;
+
+   FILE *f = HLH_fopen(path,"rb");
+   if(f==NULL)
+      return 0;
+
+   fseek(f,0,SEEK_END);
+   long file_size = ftell(f);
+   fseek(f,0,SEEK_SET);
+   if(file_size<=0||file_size>INT_MAX)
+   {
+      fclose(f);
+      return 0;
+   }
+
+   uint8_t *file_data = malloc((size_t)file_size);
+   if(file_data==NULL)
+   {
+      fclose(f);
+      return 0;
+   }
+
+   size_t read = fread(file_data,1,(size_t)file_size,f);
+   fclose(f);
+   if(read!=(size_t)file_size)
+   {
+      free(file_data);
+      return 0;
+   }
+
+   int width,height,layers,comp;
+   int *delays_ms = NULL;
+   uint8_t *decoded = stbi_load_gif_from_memory(file_data,(int)file_size,&delays_ms,&width,&height,&layers,&comp,4);
+   free(file_data);
+
+   if(decoded==NULL||width<=0||height<=0||layers<=0)
+   {
+      if(decoded!=NULL)
+         stbi_image_free(decoded);
+      if(delays_ms!=NULL)
+         free(delays_ms);
+      return 0;
+   }
+
+   Image32 **frames = malloc(sizeof(*frames)*(size_t)layers);
+   if(frames==NULL)
+   {
+      stbi_image_free(decoded);
+      if(delays_ms!=NULL)
+         free(delays_ms);
+      return 0;
+   }
+   for(int i = 0;i<layers;i++)
+   {
+      Image32 *img = malloc(sizeof(*img)+sizeof(*img->data)*(size_t)width*(size_t)height);
+      if(img==NULL)
+      {
+         for(int j = 0;j<i;j++)
+            free(frames[j]);
+         free(frames);
+         stbi_image_free(decoded);
+         if(delays_ms!=NULL)
+            free(delays_ms);
+         return 0;
+      }
+      img->width = width;
+      img->height = height;
+      memcpy(img->data,decoded+(size_t)i*(size_t)width*(size_t)height*4,sizeof(*img->data)*(size_t)width*(size_t)height);
+      frames[i] = img;
+   }
+   stbi_image_free(decoded);
+
+   int *delays_cs = NULL;
+   if(out_delays_cs!=NULL)
+   {
+      delays_cs = malloc(sizeof(*delays_cs)*(size_t)layers);
+      if(delays_cs==NULL)
+      {
+         for(int i = 0;i<layers;i++)
+            free(frames[i]);
+         free(frames);
+         if(delays_ms!=NULL)
+            free(delays_ms);
+         return 0;
+      }
+      for(int i = 0;i<layers;i++)
+      {
+         //stb reports delays in milliseconds; GIF's native unit is
+         //centiseconds (hundredths of a second)
+         int cs = delays_ms!=NULL?delays_ms[i]/10:10;
+         delays_cs[i] = cs>0?cs:1;
+      }
+   }
+
+   if(delays_ms!=NULL)
+      free(delays_ms);
+
+   *out_frames = frames;
+   *out_frame_count = layers;
+   if(out_delays_cs!=NULL)
+      *out_delays_cs = delays_cs;
+
+   return 1;
+}
+
 //Shared by "Load > Image" and drag&drop - decodes every frame if it's a GIF
 static void gui_set_input_path(const char *path)
 {
@@ -1505,8 +1634,11 @@ static void gui_set_input_path(const char *path)
       int frame_count = 1;
       int *delays_cs = NULL;
 
-      if(!SLK_gif_read_all_frames(path,&frames,&frame_count,&delays_cs))
+      if(!gui_gif_read_all_frames(path,&frames,&frame_count,&delays_cs))
+      {
+         gui_report_load_error("GIF image",path);
          return;
+      }
 
       gui_input_gif_free();
       gui_input_gif_frames = frames;
@@ -1517,9 +1649,12 @@ static void gui_set_input_path(const char *path)
    }
    else
    {
-      FILE *f = fopen(path,"rb");
+      FILE *f = HLH_fopen(path,"rb");
       if(f==NULL)
+      {
+         gui_report_load_error("image",path);
          return;
+      }
 
       int width,height;
       uint32_t *data = HLH_gui_image_load(f,&width,&height);
@@ -1537,7 +1672,10 @@ static void gui_set_input_path(const char *path)
       fclose(f);
 
       if(img==NULL)
+      {
+         gui_report_load_error("image",path);
          return;
+      }
 
       gui_input_gif_free();
    }
@@ -1771,7 +1909,7 @@ static int64_t menu_save_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di, vo
          }
          else
          {
-            FILE *fp = fopen(path, "wb");
+            FILE *fp = HLH_fopen(path, "wb");
             if(fp != NULL)
             {
                HLH_gui_image_save(fp, gui_output32->data, gui_output32->width, gui_output32->height, ext);
@@ -3725,7 +3863,7 @@ static int gui_script_process(const char *path_in, const char *path_out)
 
    if(in_is_gif)
    {
-      if(!SLK_gif_read_all_frames(path_in,&gif_in_frames,&frame_count,&gif_in_delays_cs))
+      if(!gui_gif_read_all_frames(path_in,&gif_in_frames,&frame_count,&gif_in_delays_cs))
          return -1;
 
       if(frame_count<1||gif_in_frames==NULL||gif_in_frames[0]==NULL)
@@ -3737,7 +3875,7 @@ static int gui_script_process(const char *path_in, const char *path_out)
    }
    else
    {
-      FILE *f = fopen(path_in,"rb");
+      FILE *f = HLH_fopen(path_in,"rb");
       if(f==NULL)
          return -1;
 
@@ -3971,7 +4109,7 @@ static int gui_script_process(const char *path_in, const char *path_out)
       }
       else
       {
-         FILE *fp = fopen(path_out,"wb");
+         FILE *fp = HLH_fopen(path_out,"wb");
          if(fp!=NULL)
          {
             HLH_gui_image_save(fp,output.img32->data,output.img32->width,output.img32->height,ext_out[0]!='\0'?ext_out:"png");
@@ -4027,7 +4165,7 @@ static int lua_img2pixel_process(lua_State *L)
 static int lua_img2pixel_load_preset(lua_State *L)
 {
    const char *path = luaL_checkstring(L,1);
-   FILE *f = fopen(path,"r");
+   FILE *f = HLH_fopen(path,"r");
    if(f==NULL)
    {
       lua_pushboolean(L,0);
@@ -4648,7 +4786,7 @@ static int64_t button_batch_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di,
                int tmp_len = snprintf(tmp,sizeof(tmp),"%s/%s",batch_input,file.name);
                if(tmp_len>0&&(size_t)tmp_len<sizeof(tmp))
                {
-                  FILE *f = fopen(tmp,"rb");
+                  FILE *f = HLH_fopen(tmp,"rb");
                   if(f!=NULL)
                   {
                      int width,height;
@@ -4721,7 +4859,7 @@ static int64_t button_batch_msg(HLH_gui_element *e, HLH_gui_msg msg, int64_t di,
                                  int written = snprintf(tmp,sizeof(tmp),"%s/%.*s.png",batch_output,(int)stem.size, stem.str);
                                  if(written>0&&(size_t)written<sizeof(tmp))
                                  {
-                                    FILE *fp = fopen(tmp, "wb");
+                                    FILE *fp = HLH_fopen(tmp, "wb");
                                     if(fp != NULL)
                                     {
                                        HLH_gui_image_save(fp, output.img32->data,output.img32->width, output.img32->height, "png");
@@ -4791,7 +4929,7 @@ void settings_load(const char *path)
    gui_settings.theme_preset = slk_theme_preset_index("Eclipse");
    slk_theme_apply_preset(gui_settings.theme_preset);
 
-   FILE *f = fopen(path,"r");
+   FILE *f = HLH_fopen(path,"r");
    if(f==NULL)
       return;
 
@@ -4910,7 +5048,7 @@ void settings_load(const char *path)
 
 void settings_save()
 {
-   FILE *f = fopen(settings_file_path,"w");
+   FILE *f = HLH_fopen(settings_file_path,"w");
    if(f==NULL)
    {
       fprintf(stderr,"Failed to open settings file '%s' for writing\n",settings_file_path);
