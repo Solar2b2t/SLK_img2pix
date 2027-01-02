@@ -21,8 +21,8 @@ SOFTLK="${SOFTLK:-third_party/softlk}"
 SDL3_PREFIX="${SDL3_PREFIX:-third_party/sdl3}"
 
 CPPFLAGS="-Iinclude -I. -I$SOFTLK -I$SOFTLK/HLH_gui -I$SOFTLK/3rd -I$SOFTLK/external -I$SDL3_PREFIX/include -I/opt/homebrew/opt/libomp/include -I/opt/homebrew/include -I/usr/local/include -D_THREAD_SAFE -DNFD_MACOS_ALLOWEDCONTENTTYPES=0 ${CPPFLAGS:-}"
-CFLAGS="-Wall -Wextra -Wshadow -std=gnu99 -Wno-sign-compare -Wno-conversion -Wno-sign-conversion -Wno-unused -Wno-unused-parameter -O3 -g -fno-omit-frame-pointer -Xpreprocessor -fopenmp -DLUA_USE_POSIX ${CFLAGS:-}"
-LDFLAGS="-Lthird_party/sdl3/lib -L/opt/homebrew/opt/libomp/lib -L/opt/homebrew/lib -L/usr/local/lib ${LDFLAGS:-}"
+CFLAGS="-Wall -Wextra -Wshadow -std=gnu99 -Wno-sign-compare -Wno-conversion -Wno-sign-conversion -Wno-unused -Wno-unused-parameter -O3 -g -fno-omit-frame-pointer -Xpreprocessor -fopenmp -mmacosx-version-min=11.0 -DLUA_USE_POSIX ${CFLAGS:-}"
+LDFLAGS="-mmacosx-version-min=11.0 -Lthird_party/sdl3/lib -L/opt/homebrew/opt/libomp/lib -L/opt/homebrew/lib -L/usr/local/lib ${LDFLAGS:-}"
 LDLIBS="${LDLIBS:--lomp -lSDL3 -framework AppKit -framework Foundation}"
 
 common_srcs=$(find src/core src/gui -maxdepth 1 -name '*.c' ! -name 'main.c' -print | LC_ALL=C sort)
